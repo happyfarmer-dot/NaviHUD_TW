@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NaviHUDTW" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#FF38BDF8</item>
+        <item name="colorOnPrimary">#FF0A0F1A</item>
+        <item name="android:statusBarColor">#FF0A0F1A</item>
+        <item name="android:navigationBarColor">#FF0A0F1A</item>
+    </style>
+</resources>

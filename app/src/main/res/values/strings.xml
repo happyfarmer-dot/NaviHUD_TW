@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NaviHUD TW</string>
+    <string name="notif_listener_service_name">NaviHUD TW Google Maps 導航通知解析服務</string>
+    <string name="accessibility_service_name">NaviHUD TW Google Maps 總里程輔助讀取服務（選配）</string>
+    <string name="accessibility_service_description">選配開啟：輔助讀取 Google Maps 導航畫面底部的「總剩餘時間（分鐘）」與「總剩餘距離（公里）」並顯示於懸浮窗底部狀態列。若未開啟本服務，NaviHUD TW 仍可正常運作。</string>
+</resources>

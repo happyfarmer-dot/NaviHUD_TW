@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    條件式彈出「路口放大視窗 (Junction View)」懸浮視窗
+    - 僅於距離下個轉向/分流點 <= 400m 時自動展開，通過後自動隱藏 (View.GONE)
+    - 錨定於「頂部主導航卡片」正下方，與主卡片同寬 (左右邊距 10dp)
+    - 嚴格設定 FLAG_NOT_TOUCHABLE 且 alpha <= 0.78f 確保觸控穿透
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootJunctionViewContainer"
+    android:layout_width="match_parent"
+    android:layout_height="220dp"
+    android:background="@android:color/transparent">
+
+    <tw.navihud.ui.view.JunctionViewCanvasView
+        android:id="@+id/junctionViewCanvas"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+</FrameLayout>

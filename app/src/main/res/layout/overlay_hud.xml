@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    高德（Amap）風格頂部主導航卡片 (Main Turn Card)
+    - 錨定於螢幕頂部，覆蓋 Google Maps 原廠綠色導航列，徹底釋放中央與右側地圖視野
+    - 深海軍藍底色 (#0D1526) + 1dp 亮灰邊線 (#334155) + 16dp 圓角 + 預設 α=0.78
+    - 左側 64dp x 64dp 動態向量轉向徽章（遇出口/匝道/交流道/國道自動轉為翡翠綠 #00A859 + 「出口」標籤）
+    - 右側 State A (距離 38sp + 單位 20sp + 單行路名 18sp) / State B (無距離時隱藏距離欄、放大置中路名)
+    - 條件式純符號車道引導列 (Zero-Text Lane Strip)：直行無匝道時完全隱藏
+    - 卡片底緣極簡行程狀態列：「剩餘 18 分鐘 • 7.8 公里 • 下午9:39 抵達」
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootHudContainer"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_amap_top_card"
+    android:orientation="vertical"
+    android:paddingHorizontal="14dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="10dp">
+
+    <!-- 主導航資訊列：左側 64dp 轉向方塊 + 右側超大距離與單行路名 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <!-- 左側動態轉向徽章 (64dp x 64dp) -->
+        <LinearLayout
+            android:id="@+id/layoutManeuverBadgeBox"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:background="@drawable/bg_amap_normal_maneuver"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="4dp">
+
+            <ImageView
+                android:id="@+id/ivManeuverVectorArrow"
+                android:layout_width="42dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:contentDescription="轉向箭頭"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_maneuver_straight" />
+
+            <TextView
+                android:id="@+id/tvExitBadgeLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:shadowColor="#FF000000"
+                android:shadowDx="1"
+                android:shadowDy="1"
+                android:shadowRadius="3"
+                android:text="出口"
+                android:textColor="#FFFFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- 右側距離與路名排版 (預留右側 82dp 給右上角折疊後之 [✥][⚙] 微型控制膠囊，絕不遮字) -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:minHeight="64dp"
+            android:orientation="vertical"
+            android:paddingEnd="82dp">
+
+            <!-- State A 第一行：超大粗體白字距離數值 (38sp) + 單位 (20sp) + 次要預告膠囊 -->
+            <LinearLayout
+                android:id="@+id/layoutDistanceRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="bottom"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvDistanceNumber"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
+                    android:shadowColor="#FF000000"
+                    android:shadowDx="1.5"
+                    android:shadowDy="1.5"
+                    android:shadowRadius="4"
+                    android:text="55"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="38sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvDistanceUnit"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="3dp"
+                    android:layout_marginBottom="3dp"
+                    android:shadowColor="#FF000000"
+                    android:shadowDx="1.5"
+                    android:shadowDy="1.5"
+                    android:shadowRadius="4"
+                    android:text="m"
+                    android:textColor="#FFE2E8F0"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <!-- 次要轉向預告小膠囊 (例如：接著 ↱) -->
+                <TextView
+                    android:id="@+id/tvSecondaryPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginBottom="5dp"
+                    android:background="#FF1E293B"
+                    android:maxLines="1"
+                    android:paddingHorizontal="7dp"
+                    android:paddingVertical="2dp"
+                    android:shadowColor="#FF000000"
+                    android:shadowDx="1"
+                    android:shadowDy="1"
+                    android:shadowRadius="3"
+                    android:text="接著 ↱"
+                    android:textColor="#FF38BDF8"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- 單行自動縮放目標路名 (杜絕單字折行與 ... 截斷；State B 無距離時自動放大置中) -->
+            <TextView
+                android:id="@+id/tvRoadNameSingleLine"
+                android:layout_width="match_parent"
+                android:layout_height="30dp"
+                android:layout_marginTop="2dp"
+                android:gravity="center_vertical"
+                android:maxLines="1"
+                android:shadowColor="#FF000000"
+                android:shadowDx="1.5"
+                android:shadowDy="1.5"
+                android:shadowRadius="4"
+                android:singleLine="true"
+                android:text="崇德路三段"
+                android:textColor="#FFFFFFFF"
+                android:textSize="20sp"
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="24sp"
+                app:autoSizeMinTextSize="13sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <!-- State B 直行巡航時的次要動作提示膠囊 -->
+            <TextView
+                android:id="@+id/tvCruiseSecondaryHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:background="#FF1E293B"
+                android:maxLines="1"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="2dp"
+                android:shadowColor="#FF000000"
+                android:shadowDx="1"
+                android:shadowDy="1"
+                android:shadowRadius="3"
+                android:text="接著 ↱"
+                android:textColor="#FF38BDF8"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 轉向距離漸變細進度條 (僅 State A 有明確距離時顯示) -->
+    <FrameLayout
+        android:id="@+id/flDistanceProgressTrack"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:layout_marginTop="8dp"
+        android:background="#33FFFFFF"
+        android:visibility="gone">
+
+        <View
+            android:id="@+id/viewDistanceProgressFill"
+            android:layout_width="100dp"
+            android:layout_height="match_parent"
+            android:background="#FF29B6F6" />
+    </FrameLayout>
+
+    <!-- 條件式純符號車道引導列 (Zero-Text Lane Strip)
+         - 直行且無匝道切換時完全隱藏 (View.GONE)
+         - 僅在偵測到轉向或靠左/靠右行駛時展開
+         - 無任何車道文字，僅以 1dp #334155 細垂直線分隔，推薦車道純白粗箭頭 (#FFFFFF)，非推薦暗灰 (alpha=0.35) -->
+    <LinearLayout
+        android:id="@+id/containerZeroTextLaneStrip"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:layout_marginTop="8dp"
+        android:background="#660F172A"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:visibility="gone" />
+
+    <!-- 卡片底緣整合極簡行程狀態列 (無任何工程除錯字串) -->
+    <TextView
+        android:id="@+id/tvBottomTripBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:maxLines="1"
+        android:shadowColor="#FF000000"
+        android:shadowDx="1.5"
+        android:shadowDy="1.5"
+        android:shadowRadius="4"
+        android:singleLine="true"
+        android:text="剩餘 -- 分鐘 • -- 公里 • --:-- 抵達"
+        android:textColor="#FFE2E8F0"
+        android:textSize="12.5sp"
+        android:textStyle="bold"
+        app:autoSizeMaxTextSize="12.5sp"
+        app:autoSizeMinTextSize="10sp"
+        app:autoSizeStepGranularity="1sp"
+        app:autoSizeTextType="uniform" />
+
+</LinearLayout>

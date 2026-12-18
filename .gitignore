@@ -1,0 +1,10 @@
+.gradle/
+app/build/
+build/
+local.properties
+*.iml
+.idea/
+amap-web-hud/node_modules/
+amap-web-hud/dist/
+*.apk
+*.tar.gz
