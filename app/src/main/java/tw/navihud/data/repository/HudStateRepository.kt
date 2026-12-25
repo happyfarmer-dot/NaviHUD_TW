@@ -696,13 +696,11 @@ object HudStateRepository {
                 distanceMeters = nav.distanceMeters,
                 screenHints = screenGuidanceNodes
             )
-            val updatedTrafficLight = LaneAndComplexJunctionAnalyzer.evaluateTrafficLightCountdown(
-                combinedText = combined,
-                screenNodes = screenGuidanceNodes,
-                distanceToJunctionMeters = nav.distanceMeters,
-                currentSpeedKmh = current.gpsSpeedKmh,
-                previousState = current.trafficLightCountdown,
-                deltaSeconds = 1
+            val updatedTrafficLight = resolveHonestTrafficLightState(
+                current = current,
+                gpsSpeedKmh = current.gpsSpeedKmh,
+                bearing = current.currentBearing,
+                currentGeohash = current.currentGeohash
             )
             val updatedJunctionView = JunctionViewEngine.buildJunctionViewState(
                 isEnabled = current.isJunctionViewEnabled,
@@ -718,7 +716,8 @@ object HudStateRepository {
                 osrmGeometry = latestOsrmGeometry,
                 isMinimal3dMode = current.isMinimal3dMode,
                 isHudMirrored = current.isHudMirrorMode,
-                speedLimitKmh = current.effectiveSpeedLimitKmh
+                speedLimitKmh = current.effectiveSpeedLimitKmh,
+                realRoadPolylines = latestProjectedPolylines
             )
             current.copy(
                 laneAndJunctionGuidance = updatedLaneGuidance,
@@ -962,10 +961,41 @@ object HudStateRepository {
                 explicitElevatedHint = explicitElevatedHint
             )
 
-            val intervalStatus = if (intervalCalculator.getCurrentStatus().state == IntervalZoneState.IN_ZONE) {
-                intervalCalculator.updateProgress(speedMps.toDouble(), dtSec)
-            } else {
-                intervalCalculator.getCurrentStatus()
+            // v5.0.0: 實際 GPS 駕駛時自動偵測進入／離開區間測速起終點地理圍欄
+            val currentInterval = intervalCalculator.getCurrentStatus()
+            val intervalStatus = when (currentInterval.state) {
+                IntervalZoneState.IN_ZONE -> {
+                    val endCamera = gridCandidates.firstOrNull { cam ->
+                        cam.cameraType == CameraType.INTERVAL &&
+                            ((currentInterval.endCameraId.isNotBlank() && cam.id == currentInterval.endCameraId) ||
+                                cam.zoneRole == tw.navihud.data.model.ZoneRole.END) &&
+                            SpatialEnforcementEngine.calculateDistanceMeters(latitude, longitude, cam.latitude, cam.longitude) <= 40.0
+                    }
+                    if (endCamera != null) {
+                        intervalCalculator.exitZone()
+                    } else {
+                        intervalCalculator.updateProgress(speedMps.toDouble(), dtSec)
+                    }
+                }
+                else -> {
+                    val startCamera = gridCandidates.firstOrNull { cam ->
+                        cam.cameraType == CameraType.INTERVAL &&
+                            cam.zoneRole == tw.navihud.data.model.ZoneRole.START &&
+                            SpatialEnforcementEngine.calculateDistanceMeters(latitude, longitude, cam.latitude, cam.longitude) <= 35.0 &&
+                            (cam.isBidirectional || SpatialEnforcementEngine.calculateMinimumBearingDifference(bearing, cam.bearing) <= 60.0)
+                    }
+                    if (startCamera != null) {
+                        intervalCalculator.enterZone(
+                            zoneName = startCamera.name.ifBlank { "區間測速路段" },
+                            startCameraId = startCamera.id,
+                            endCameraId = startCamera.zonePartnerId ?: "",
+                            speedLimitKmh = startCamera.speedLimit,
+                            totalDistanceMeters = (startCamera.zoneDistanceMeters ?: 1000.0).coerceAtLeast(100.0)
+                        )
+                    } else {
+                        currentInterval
+                    }
+                }
             }
 
             updateFusedSpeedAndAlertState(
@@ -1023,17 +1053,13 @@ object HudStateRepository {
             }
         } else {
             _uiState.update { current ->
-                val tl = current.trafficLightCountdown
-                val nextTl = if (tl.isActive) {
-                    LaneAndComplexJunctionAnalyzer.evaluateTrafficLightCountdown(
-                        combinedText = current.navInstruction.primaryRoadName,
-                        screenNodes = latestScreenGuidanceNodes,
-                        distanceToJunctionMeters = tl.distanceToLightMeters,
-                        currentSpeedKmh = current.gpsSpeedKmh,
-                        previousState = tl,
-                        deltaSeconds = 1
-                    )
-                } else tl
+                // v5.0.0: 移除舊版假倒數，全面改走 resolveHonestTrafficLightState
+                val nextTl = resolveHonestTrafficLightState(
+                    current = current,
+                    gpsSpeedKmh = current.gpsSpeedKmh,
+                    bearing = current.currentBearing,
+                    currentGeohash = current.currentGeohash
+                )
                 current.copy(
                     deadReckoningStatus = drStatus,
                     trafficLightCountdown = nextTl
@@ -1055,6 +1081,11 @@ object HudStateRepository {
         deadReckoningStatus: tw.navihud.data.model.DeadReckoningStatus
     ) {
         _uiState.update { current ->
+            // v5.0.0: 離開原 Geohash 網格時自動失效過期街景圖與 Google Roads 速限
+            if (current.currentGeohash.isNotBlank() && current.currentGeohash != currentGeohash) {
+                latestStreetViewBitmap = null
+                latestGoogleRoadsSpeedLimitKmh = null
+            }
             val dashSpeed = SpatialEnforcementEngine.calculateDashboardSpeedKmh(
                 gpsSpeedKmh = gpsSpeedKmh.toDouble(),
                 compensationPct = current.speedometerCompensationPct
@@ -1065,7 +1096,8 @@ object HudStateRepository {
                 latestGoogleRoadsSpeedLimitKmh != null -> latestGoogleRoadsSpeedLimitKmh!!
                 else -> current.currentSpeedLimitKmh
             }
-            val isOverspeed = gpsSpeedKmh > activeLimit
+            // v5.0.0: 超速判定與語音引擎一致，計入 overspeedToleranceKmh
+            val isOverspeed = gpsSpeedKmh > (activeLimit + current.overspeedToleranceKmh)
 
             val matchedSig = latestMatchedOsmSignal
             val signalOrGeoId = matchedSig?.signal?.id ?: currentGeohash.ifBlank { "default" }

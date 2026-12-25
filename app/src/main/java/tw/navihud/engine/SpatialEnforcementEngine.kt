@@ -89,29 +89,30 @@ object SpatialEnforcementEngine {
         barometerAltitudeDeltaPerSec: Double = 0.0,
         explicitElevatedHint: Boolean? = null
     ): Pair<RoadLevel, Float> {
-        // 修正市區 GPS 海拔每秒天然抖動 (±1~3m) 導致慢速平面道路誤判「橋上」的問題：
-        // 僅信任平滑氣壓計 (>= 0.65 m/s 且時速 >= 35 km/h)，或極顯著 GPS 爬升 (>= 1.8 m/s 且時速 >= 45 km/h)
-        val isBarometerRamp = speedKmh >= 35.0 && abs(barometerAltitudeDeltaPerSec) >= 0.65
-        val isStrongGpsRamp = speedKmh >= 45.0 && abs(altitudeDeltaPerSec) >= 1.8
-        val isRapidClimbOrDescent = isBarometerRamp || isStrongGpsRamp
+        // 修正：使用帶正負號的垂直速度區分「上坡爬升」與「下坡下降」，避免山路下坡或下匝道被誤判為高架橋上！
+        val isPositiveBarometerClimb = speedKmh >= 35.0 && barometerAltitudeDeltaPerSec >= 0.65
+        val isPositiveGpsClimb = speedKmh >= 45.0 && altitudeDeltaPerSec >= 1.8
+        val isSustainedDescent = barometerAltitudeDeltaPerSec <= -0.65 || altitudeDeltaPerSec <= -1.8
+        val isRapidClimb = isPositiveBarometerClimb || isPositiveGpsClimb
         val isSustainedHighSpeed15s = rolling15sAvgSpeedKmh > 70.0
-        val isHighSpeedElevatedProfile = isSustainedHighSpeed15s ||
+        val isHighSpeedElevatedProfile = !isSustainedDescent && (
+                isSustainedHighSpeed15s ||
                 (speedKmh >= 72.0 && altitudeMeters >= 18.0) ||
-                isRapidClimbOrDescent
+                isRapidClimb
+            )
 
         val inferredVehicleLevel = when {
             explicitElevatedHint == true -> RoadLevel.ELEVATED
-            explicitElevatedHint == false && !isRapidClimbOrDescent && !isSustainedHighSpeed15s -> RoadLevel.SURFACE
+            explicitElevatedHint == false && !isRapidClimb -> RoadLevel.SURFACE
+            isSustainedDescent -> RoadLevel.SURFACE
             isHighSpeedElevatedProfile -> RoadLevel.ELEVATED
             else -> RoadLevel.SURFACE
         }
 
         val weight = when {
-            // 15 秒平均速度 > 70 km/h 或處於高架/爬升段，自動抑制下方平面道路測速點誤報
-            (inferredVehicleLevel == RoadLevel.ELEVATED || isSustainedHighSpeed15s || isRapidClimbOrDescent) &&
+            (inferredVehicleLevel == RoadLevel.ELEVATED || isRapidClimb) &&
                     cameraRoadLevel == RoadLevel.SURFACE -> 0.20f
 
-            // 車輛連續 15 秒低速 (< 52 km/h) 行駛於平面道路，抑制頭頂高架橋測速點誤報
             inferredVehicleLevel == RoadLevel.SURFACE &&
                     rolling15sAvgSpeedKmh < 52.0 &&
                     speedKmh < 55.0 &&
@@ -164,7 +165,7 @@ object SpatialEnforcementEngine {
             }
             if (bearingDiff > MAX_BEARING_ANGLE_DIFF_DEG) continue
 
-            val (_, weight) = evaluateRoadLevelAndWeight(
+            val (_, rawWeight) = evaluateRoadLevelAndWeight(
                 speedKmh = speedKmh,
                 altitudeMeters = altitudeMeters,
                 altitudeDeltaPerSec = altitudeDeltaPerSec,
@@ -174,10 +175,9 @@ object SpatialEnforcementEngine {
                 explicitElevatedHint = explicitElevatedHint
             )
 
-            // 額外檢查：若 15 秒均速 > 70 km/h 且該點為限速 <= 50 km/h 的平面測速點，強制過濾
-            if (rolling15sAvgSpeedKmh > 70.0 && camera.roadLevel == RoadLevel.SURFACE && camera.speedLimit <= 50) {
-                continue
-            }
+            // 切勿僅因高速 (>70 km/h) 就靜音平面道路測速點；僅在同走廊確有高架路況或顯式高架提示時才減權
+            val hasCoLocatedElevated = explicitElevatedHint == true || candidates.any { it.roadLevel == RoadLevel.ELEVATED }
+            val weight = if (camera.roadLevel == RoadLevel.SURFACE && !hasCoLocatedElevated) 1.0f else rawWeight
 
             if (weight < 0.5f) continue
 

@@ -137,7 +137,7 @@ object OsmJunctionClient {
                     pts.add(Pair(gLat, gLon))
                 }
                 for (i in pts.indices) {
-                    val key = "${"%.5f".format(pts[i].first)},${"%.5f".format(pts[i].second)}"
+                    val key = String.format(java.util.Locale.US, "%.5f,%.5f", pts[i].first, pts[i].second)
                     val branches = nodeBranchMap.getOrPut(key) { mutableListOf() }
                     if (i + 1 < pts.size) {
                         val bFwd = OsrmIntersectionClient.calculateCompassBearing(

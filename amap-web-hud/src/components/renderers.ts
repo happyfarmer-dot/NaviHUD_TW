@@ -55,6 +55,15 @@ export function getLaneDirectionGlyph(dir: LaneDirection): string {
   }
 }
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /**
  * 元件 1：常駐頂部轉向看板 (`TopTurnBanner`) + 藍色車道引導板 (`LaneGuidanceBar`)
  */
@@ -64,18 +73,18 @@ export function renderTopTurnBannerHtml(state: AmapJunctionState): string {
   const distText = maneuver.distanceMeters > 0 ? `${maneuver.distanceMeters}` : '直行';
   const unitText = maneuver.distanceMeters > 0 ? '公尺後' : '';
   const secondaryHtml = shouldShowSecondaryManeuver(state) && maneuver.secondaryManeuver
-    ? `<div class="secondary-pill">接著 ${getManeuverGlyph(maneuver.secondaryManeuver.type)} ${maneuver.secondaryManeuver.label}</div>`
+    ? `<div class="secondary-pill">接著 ${getManeuverGlyph(maneuver.secondaryManeuver.type)} ${escapeHtml(maneuver.secondaryManeuver.label)}</div>`
     : '';
   const liveSignal = getDisplayableTrafficSignal(state);
   const signalHtml = liveSignal
-    ? `<div class="signal-pill signal-${liveSignal.phase}">🚦 ${liveSignal.remainingSeconds ? `${liveSignal.remainingSeconds}秒` : liveSignal.phase}</div>`
+    ? `<div class="signal-pill signal-${liveSignal.phase}">🚦 ${liveSignal.remainingSeconds ? `${liveSignal.remainingSeconds}秒` : escapeHtml(liveSignal.phase)}</div>`
     : '';
 
   return `
     <div class="top-turn-banner">
       <div class="maneuver-badge ${isExit ? 'exit-green' : ''}">
         <span class="maneuver-arrow">${getManeuverGlyph(maneuver.type)}</span>
-        ${isExit ? `<span class="exit-tag">${maneuver.exitRef || '出口'}</span>` : ''}
+        ${isExit ? `<span class="exit-tag">${escapeHtml(maneuver.exitRef || '出口')}</span>` : ''}
       </div>
       <div class="maneuver-body">
         <div class="maneuver-distance-row">
@@ -84,7 +93,7 @@ export function renderTopTurnBannerHtml(state: AmapJunctionState): string {
           ${secondaryHtml}
           ${signalHtml}
         </div>
-        <div class="road-name"><span class="road-prefix">進入</span> ${maneuver.nextRoadName}</div>
+        <div class="road-name"><span class="road-prefix">進入</span> ${escapeHtml(maneuver.nextRoadName)}</div>
       </div>
     </div>
     ${renderLaneGuidanceBarHtml(laneInfo)}

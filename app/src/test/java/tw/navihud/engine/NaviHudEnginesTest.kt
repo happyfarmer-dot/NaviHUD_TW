@@ -1179,4 +1179,71 @@ class NaviHudEnginesTest {
         val mphJson = """{"speedLimits":[{"placeId":"ChIJ456","speedLimit":50,"units":"MPH"}]}"""
         assertEquals(80, GoogleMapsPlatformClient.parseRoadsSpeedLimitJson(mphJson))
     }
+
+    @Test
+    fun testV500CodeReviewP0Regressions() {
+        // 1. 中文方向解析修正：「南向北」「北向南」「東向西」「西向東」絕不可誤判為雙向！
+        assertEquals(Pair(0f, false), CameraDataImporter.parseChineseDirection("南向北"))
+        assertEquals(Pair(180f, false), CameraDataImporter.parseChineseDirection("北向南"))
+        assertEquals(Pair(270f, false), CameraDataImporter.parseChineseDirection("東向西"))
+        assertEquals(Pair(90f, false), CameraDataImporter.parseChineseDirection("西向東"))
+        assertEquals(Pair(0f, true), CameraDataImporter.parseChineseDirection("南北雙向"))
+        assertEquals(Pair(90f, true), CameraDataImporter.parseChineseDirection("東西雙向"))
+
+        // 2. 下坡路段 (負垂直速度) 絕不可誤判為高架橋上
+        val (downhillLevel, _) = SpatialEnforcementEngine.evaluateRoadLevelAndWeight(
+            speedKmh = 65.0,
+            altitudeMeters = 45.0,
+            altitudeDeltaPerSec = -2.2,
+            cameraRoadLevel = RoadLevel.SURFACE,
+            rolling15sAvgSpeedKmh = 62.0,
+            barometerAltitudeDeltaPerSec = -0.9
+        )
+        assertEquals("下坡應維持 SURFACE 平面道路，不可誤判為高架", RoadLevel.SURFACE, downhillLevel)
+
+        // 3. 夜間平面幹道超速 (>70 km/h) 遇限速 50 平面測速點（無共走廊高架）絕不可被靜音！
+        val surfaceCam = tw.navihud.data.local.SpeedCameraEntity(
+            id = "TEST-SURF-50",
+            name = "測試省道50測速",
+            latitude = 24.1810,
+            longitude = 120.6850,
+            geohash = GeohashUtil.encode(24.1810, 120.6850),
+            speedLimit = 50,
+            bearing = 0f,
+            isBidirectional = false,
+            cameraType = tw.navihud.data.model.CameraType.FIXED,
+            roadLevel = RoadLevel.SURFACE,
+            violationTags = listOf("超速取締")
+        )
+        val nightAlert = SpatialEnforcementEngine.findBestCameraAlert(
+            lat = 24.1800,
+            lon = 120.6850,
+            speedKmh = 78.0,
+            vehicleBearing = 0f,
+            altitudeMeters = 10.0,
+            altitudeDeltaPerSec = 0.0,
+            candidates = listOf(surfaceCam),
+            rolling15sAvgSpeedKmh = 76.0
+        )
+        assertNotNull("無高架共走廊時，平面超速 78 km/h 絕不可抑制 50 測速警報", nightAlert)
+
+        // 4. 複合 OSM turn:lanes ("through;right") 必須保留右轉方向
+        assertEquals(
+            ManeuverDirection.TURN_RIGHT,
+            JunctionViewEngine.parseOsmTurnToken("through;right", ManeuverDirection.TURN_RIGHT)
+        )
+        assertEquals(
+            ManeuverDirection.STRAIGHT,
+            JunctionViewEngine.parseOsmTurnToken("through;right", ManeuverDirection.STRAIGHT)
+        )
+
+        // 5. 隧道慣性推算：直立車架 Z 軸煞車減速 + 不硬編碼雪山隧道
+        val dr = TunnelDeadReckoningEngine()
+        dr.onRealGpsFixReceived(24.5, 121.5, 80.0 / 3.6, 0f)
+        dr.onLinearAccelerationSample(0f, 0f, -1.8f)
+        val st = dr.onGpsSignalTickWithoutFix(4.0)
+        assertTrue(st.isActive)
+        assertFalse("預設不可硬編碼雪山隧道", st.tunnelName.contains("雪山隧道"))
+        assertTrue("Z 軸煞車減速應衰減推算車速 (< 80 km/h)", st.lockedSpeedKmh < 80.0)
+    }
 }

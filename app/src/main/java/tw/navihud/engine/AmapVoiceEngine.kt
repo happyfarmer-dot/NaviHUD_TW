@@ -150,17 +150,15 @@ class AmapVoiceEngine(context: Context) : TextToSpeech.OnInitListener {
             }
         }
 
-        // 2. Priority 1：前方測速照相 / 科技執法（參考神盾 & SpeedLauncher：每支相機單次通過僅提醒一次 + 類型獨立過濾）
+        // 2. Priority 1：前方測速照相 / 科技執法（v5.0.0: 改用 45 秒 TTL 冷卻，避免 GPS 1 秒抖動重複播報）
         val alert = state.activeAlert
         if (alert == null) {
-            lastActiveCameraId?.let { announcedCameraIds.remove(it) }
             lastActiveCameraId = null
         } else {
-            val prevId = lastActiveCameraId
-            if (prevId != null && prevId != alert.cameraId) {
-                announcedCameraIds.remove(prevId)
-            }
             lastActiveCameraId = alert.cameraId
+            val camTtlKey = "CAM_TTL_${alert.cameraId}"
+            val lastCamAnnouncedMs = cooldownMap[camTtlKey] ?: 0L
+            val recentlyAnnounced = (now - lastCamAnnouncedMs) < 45_000L
 
             val decision = evaluateCameraAlertAudio(
                 alert = alert,
@@ -169,13 +167,14 @@ class AmapVoiceEngine(context: Context) : TextToSpeech.OnInitListener {
                 alertDistanceM = state.cameraAlertDistanceM,
                 alertMode = alertMode,
                 inIntervalZone = interval.state == IntervalZoneState.IN_ZONE,
-                alreadyAnnounced = announcedCameraIds.contains(alert.cameraId),
+                alreadyAnnounced = recentlyAnnounced,
                 overspeedToleranceKmh = tolerance,
                 alertFixedEnabled = state.alertFixedCamerasEnabled,
                 alertIntervalEnabled = state.alertIntervalCamerasEnabled,
                 alertTechEnabled = state.alertTechEnforcementEnabled
             )
             if (decision.shouldSpeak || decision.shouldPlayChime) {
+                cooldownMap[camTtlKey] = now
                 announcedCameraIds.add(alert.cameraId)
                 if (decision.shouldPlayChime) {
                     playWarningChime()

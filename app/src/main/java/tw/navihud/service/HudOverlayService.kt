@@ -117,6 +117,8 @@ class HudOverlayService : Service(), SensorEventListener {
 
     @Volatile
     private var lastGpsFixElapsedMs: Long = 0L
+    private var lastValidBearing: Float = 0f
+    private var isSensorsRegistered: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -170,6 +172,14 @@ class HudOverlayService : Service(), SensorEventListener {
 
     private fun startForegroundWithLocationType() {
         val notification = buildForegroundNotification()
+        val hasLocationPerm = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
         val hasCameraPerm = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.CAMERA
@@ -177,6 +187,11 @@ class HudOverlayService : Service(), SensorEventListener {
         val wantsCamera = HudStateRepository.uiState.value.isCameraTrafficLightEnabled && hasCameraPerm
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (!hasLocationPerm) {
+                // Android 14+ 未授予定位權限時不可宣告 FOREGROUND_SERVICE_TYPE_LOCATION，避免 SecurityException 崩潰
+                runCatching { startForeground(NOTIFICATION_ID, notification) }
+                return
+            }
             val fgsTypes = if (wantsCamera) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             } else {
@@ -185,16 +200,20 @@ class HudOverlayService : Service(), SensorEventListener {
             runCatching {
                 startForeground(NOTIFICATION_ID, notification, fgsTypes)
             }.onFailure {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+                runCatching {
+                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+                }
             }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasLocationPerm) {
+            runCatching {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                )
+            }
         } else {
-            startForeground(NOTIFICATION_ID, notification)
+            runCatching { startForeground(NOTIFICATION_ID, notification) }
         }
     }
 
@@ -575,21 +594,21 @@ class HudOverlayService : Service(), SensorEventListener {
             control.btnToggleCollapse.text = "收合"
         }
 
-        // 3. 鏡像 HUD 模式
+        // 3. 鏡像 HUD 模式（統一於視窗外層套用物理正確的垂直翻轉 scaleY = -1f，避免與 Canvas 雙重翻轉變成 180° 旋轉）
         if (state.isHudMirrorMode) {
-            mainBinding.rootHudContainer.scaleX = -1f
+            mainBinding.rootHudContainer.scaleY = -1f
             mainBinding.rootHudContainer.setBackgroundResource(R.drawable.bg_hud_panel_mirror)
-            jvBinding.rootJunctionViewContainer.scaleX = -1f
-            podBinding.rootSpeedPodContainer.scaleX = -1f
-            trafficLightPinBinding?.rootTrafficLightPinContainer?.scaleX = -1f
+            jvBinding.rootJunctionViewContainer.scaleY = -1f
+            podBinding.rootSpeedPodContainer.scaleY = -1f
+            trafficLightPinBinding?.rootTrafficLightPinContainer?.scaleY = -1f
             control.btnToggleMirrorHud.text = "正常"
             control.btnToggleMirrorHud.setTextColor(Color.parseColor("#FF00E5FF"))
         } else {
-            mainBinding.rootHudContainer.scaleX = 1f
+            mainBinding.rootHudContainer.scaleY = 1f
             mainBinding.rootHudContainer.setBackgroundResource(R.drawable.bg_amap_top_card)
-            jvBinding.rootJunctionViewContainer.scaleX = 1f
-            podBinding.rootSpeedPodContainer.scaleX = 1f
-            trafficLightPinBinding?.rootTrafficLightPinContainer?.scaleX = 1f
+            jvBinding.rootJunctionViewContainer.scaleY = 1f
+            podBinding.rootSpeedPodContainer.scaleY = 1f
+            trafficLightPinBinding?.rootTrafficLightPinContainer?.scaleY = 1f
             control.btnToggleMirrorHud.text = "鏡像"
             control.btnToggleMirrorHud.setTextColor(Color.WHITE)
         }
@@ -921,11 +940,16 @@ class HudOverlayService : Service(), SensorEventListener {
             override fun onLocationResult(result: LocationResult) {
                 val location = result.lastLocation ?: return
                 lastGpsFixElapsedMs = System.currentTimeMillis()
+                val speedMps = if (location.hasSpeed()) location.speed else 0f
+                // 停車等紅燈時保留最後有效航向，避免重設為 0f (正北) 污染紅綠燈方向學習與 OSM 折線朝向！
+                if (location.hasBearing() && speedMps >= 1.5f) {
+                    lastValidBearing = location.bearing
+                }
                 HudStateRepository.onGpsLocationUpdate(
                     latitude = location.latitude,
                     longitude = location.longitude,
-                    speedMps = if (location.hasSpeed()) location.speed else 0f,
-                    bearing = if (location.hasBearing()) location.bearing else 0f,
+                    speedMps = speedMps,
+                    bearing = lastValidBearing,
                     altitudeMeters = if (location.hasAltitude()) location.altitude else 0.0,
                     timestampMs = location.time
                 )
@@ -939,9 +963,32 @@ class HudOverlayService : Service(), SensorEventListener {
     }
 
     private fun registerInertialAndBarometerSensors() {
+        if (isSensorsRegistered) return
         val sm = sensorManager ?: return
         linearAccelSensor?.let { sensor -> sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL) }
         pressureSensor?.let { sensor -> sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL) }
+        isSensorsRegistered = true
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val displayMetrics = resources.displayMetrics
+        val horizontalMarginPx = dpToPx(10)
+        val newPanelWidth = displayMetrics.widthPixels - (horizontalMarginPx * 2)
+        val newJvHeight = (displayMetrics.heightPixels * 0.23f).roundToInt().coerceIn(dpToPx(160), dpToPx(205))
+        hudLayoutParams?.let { mp ->
+            mp.width = newPanelWidth
+            hudBinding?.root?.takeIf { it.isAttachedToWindow }?.let {
+                runCatching { windowManager.updateViewLayout(it, mp) }
+            }
+        }
+        junctionViewLayoutParams?.let { jp ->
+            jp.width = newPanelWidth
+            jp.height = newJvHeight
+            junctionViewBinding?.root?.takeIf { it.isAttachedToWindow }?.let {
+                runCatching { windowManager.updateViewLayout(it, jp) }
+            }
+        }
     }
 
     override fun onSensorChanged(event: SensorEvent?) {

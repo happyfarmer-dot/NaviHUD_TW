@@ -12,8 +12,8 @@ android {
         applicationId = "tw.navihud"
         minSdk = 26
         targetSdk = 34
-        versionCode = 45
-        versionName = "4.3.1"
+        versionCode = 50
+        versionName = "5.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

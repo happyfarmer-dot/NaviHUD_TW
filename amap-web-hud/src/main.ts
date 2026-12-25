@@ -184,7 +184,21 @@ function renderDebugDock(isModalVisible: boolean): void {
 
   document.getElementById('dist-slider')?.addEventListener('input', (e) => {
     distanceMeters = Number((e.target as HTMLInputElement).value);
-    render();
+    const state = getCurrentState();
+    mapEngine.syncState(state);
+    const showTopBanner = state.crossView.mode !== 'hud' && state.crossView.mode !== 'ar';
+    topOverlayEl.innerHTML = showTopBanner
+      ? `${renderTopTurnBannerHtml(state)}${renderLane3dHudBadgeHtml(state)}`
+      : '';
+    crossAnchorEl.innerHTML = renderVectorCrossModalHtml(state);
+    hudHostEl.innerHTML = renderHudOverlayModeHtml(state);
+    if (state.crossView.mode === 'ar') {
+      arOverlayEl.innerHTML = renderArOverlayHtml(state, arCameraStatus);
+    }
+    const labelSpan = debugDockEl.querySelector('.dock-slider-wrap span');
+    if (labelSpan) {
+      labelSpan.innerHTML = `距路口 <strong>${distanceMeters}m</strong>（${state.crossView.isVisible ? '已觸發顯示' : '已自動收合'}）`;
+    }
   });
 }
 

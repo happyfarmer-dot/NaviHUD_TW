@@ -180,9 +180,12 @@ object CameraDataImporter {
                 tags.add("闖紅燈")
             }
 
+            val deterministicHash = ("$city|$region|$addr|${String.format(java.util.Locale.US, "%.5f", lat)}|${String.format(java.util.Locale.US, "%.5f", lon)}")
+                .hashCode().toUInt().toString(16).padStart(8, '0')
+
             results.add(
                 SpeedCameraEntity(
-                    id = "NPA-${String.format("%04d", idx)}",
+                    id = "NPA-$deterministicHash",
                     name = fullName,
                     latitude = lat,
                     longitude = lon,
@@ -199,19 +202,37 @@ object CameraDataImporter {
         return results
     }
 
-    private fun parseChineseDirection(d: String): Pair<Float, Boolean> {
+    /**
+     * 修正台灣警政署中文方向解析：
+     * 必須先明確匹配單向語意（「南向北」「北向南」「東向西」「西向東」「北上」「南下」等），
+     * 再檢查「雙向」，避免「南向北」同時含「南」「北」而被誤判為雙向！
+     */
+    internal fun parseChineseDirection(d: String): Pair<Float, Boolean> {
+        val norm = d.trim()
         return when {
-            d.contains("南北雙向") || (d.contains("南") && d.contains("北")) -> Pair(0f, true)
-            d.contains("東西雙向") || (d.contains("東") && d.contains("西")) -> Pair(90f, true)
-            d.contains("雙向") -> Pair(-1f, true)
-            d.contains("東北") || d.contains("北東") -> Pair(45f, false)
-            d.contains("東南") || d.contains("南東") -> Pair(135f, false)
-            d.contains("西南") || d.contains("南西") -> Pair(225f, false)
-            d.contains("西北") || d.contains("北西") -> Pair(315f, false)
-            d.contains("北") -> Pair(0f, false)
-            d.contains("東") -> Pair(90f, false)
-            d.contains("南") -> Pair(180f, false)
-            d.contains("西") -> Pair(270f, false)
+            norm.contains("南北雙向") || norm.contains("北南雙向") -> Pair(0f, true)
+            norm.contains("東西雙向") || norm.contains("西東雙向") -> Pair(90f, true)
+            norm.contains("雙向") -> Pair(-1f, true)
+
+            // 明確單向語意（優先於單字判斷）
+            norm.contains("向東北") || norm.contains("往東北") -> Pair(45f, false)
+            norm.contains("向東南") || norm.contains("往東南") -> Pair(135f, false)
+            norm.contains("向西南") || norm.contains("往西南") -> Pair(225f, false)
+            norm.contains("向西北") || norm.contains("往西北") -> Pair(315f, false)
+            norm.contains("向北") || norm.contains("往北") || norm.contains("北上") || norm.contains("北行") -> Pair(0f, false)
+            norm.contains("向南") || norm.contains("往南") || norm.contains("南下") || norm.contains("南行") -> Pair(180f, false)
+            norm.contains("向東") || norm.contains("往東") || norm.contains("東行") -> Pair(90f, false)
+            norm.contains("向西") || norm.contains("往西") || norm.contains("西行") -> Pair(270f, false)
+
+            // 複合方位
+            norm.contains("東北") || norm.contains("北東") -> Pair(45f, false)
+            norm.contains("東南") || norm.contains("南東") -> Pair(135f, false)
+            norm.contains("西南") || norm.contains("南西") -> Pair(225f, false)
+            norm.contains("西北") || norm.contains("北西") -> Pair(315f, false)
+            norm.contains("北") -> Pair(0f, false)
+            norm.contains("東") -> Pair(90f, false)
+            norm.contains("南") -> Pair(180f, false)
+            norm.contains("西") -> Pair(270f, false)
             else -> Pair(-1f, true)
         }
     }

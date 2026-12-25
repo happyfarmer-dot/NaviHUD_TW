@@ -181,7 +181,7 @@ object JunctionViewEngine {
             }.getOrDefault(JunctionTemplateType.CROSSROAD_TOP_DOWN)
 
             val hasOsmLanes = nearbyOsmJunction.turnLanes.isNotEmpty()
-            val rawLaneDirs = nearbyOsmJunction.turnLanes.map { parseOsmTurnToken(it) }
+            val rawLaneDirs = nearbyOsmJunction.turnLanes.map { parseOsmTurnToken(it, dir) }
                 .ifEmpty {
                     if (detectedMapsLaneBar != null) {
                         synthesizeDefaultLaneDirections(detectedMapsLaneBar.laneCount, dir, template)
@@ -550,18 +550,34 @@ object JunctionViewEngine {
         return regex.find(text)?.groupValues?.getOrNull(1)
     }
 
-    fun parseOsmTurnToken(token: String): ManeuverDirection {
-        val primary = token.split(";").firstOrNull()?.trim()?.lowercase().orEmpty()
-        return when {
-            primary.contains("reverse") -> ManeuverDirection.U_TURN
-            primary.contains("sharp_left") -> ManeuverDirection.SHARP_LEFT
-            primary.contains("slight_left") -> ManeuverDirection.SLIGHT_LEFT
-            primary == "left" -> ManeuverDirection.TURN_LEFT
-            primary.contains("sharp_right") -> ManeuverDirection.SHARP_RIGHT
-            primary.contains("slight_right") -> ManeuverDirection.SLIGHT_RIGHT
-            primary == "right" -> ManeuverDirection.TURN_RIGHT
-            else -> ManeuverDirection.STRAIGHT
+    fun parseOsmTurnToken(
+        token: String,
+        targetDir: ManeuverDirection? = null
+    ): ManeuverDirection {
+        val parts = token.split(";").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return ManeuverDirection.STRAIGHT
+        val parsed = parts.map { p ->
+            when {
+                p.contains("reverse") -> ManeuverDirection.U_TURN
+                p.contains("sharp_left") -> ManeuverDirection.SHARP_LEFT
+                p.contains("slight_left") -> ManeuverDirection.SLIGHT_LEFT
+                p == "left" -> ManeuverDirection.TURN_LEFT
+                p.contains("sharp_right") -> ManeuverDirection.SHARP_RIGHT
+                p.contains("slight_right") -> ManeuverDirection.SLIGHT_RIGHT
+                p == "right" -> ManeuverDirection.TURN_RIGHT
+                else -> ManeuverDirection.STRAIGHT
+            }
         }
+        // 若車道支援多方向（如 through;right）且其中之一吻合目標轉向，優先回傳該方向以保留合法共享車道！
+        if (targetDir != null) {
+            val matched = parsed.firstOrNull { d ->
+                d == targetDir ||
+                    (DrivingSanityGuard.isLeftManeuver(targetDir) && DrivingSanityGuard.isLeftManeuver(d)) ||
+                    (DrivingSanityGuard.isRightManeuver(targetDir) && DrivingSanityGuard.isRightManeuver(d))
+            }
+            if (matched != null) return matched
+        }
+        return parsed.first()
     }
 
     fun synthesizeDefaultLaneDirections(

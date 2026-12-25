@@ -32,7 +32,7 @@ class TunnelDeadReckoningEngine {
     // 來自 Sensor.TYPE_LINEAR_ACCELERATION 的縱向減速/加速估計值 (m/s^2)
     private var latestLongitudinalAccelMps2: Double = 0.0
 
-    private var activeTunnelName: String = "雪山隧道"
+    private var activeTunnelName: String = "前方隧道 / GPS 訊號中斷"
     private var remainingTunnelMeters: Double = 0.0
     private var distanceToTunnelCameraMeters: Double? = null
 
@@ -73,17 +73,21 @@ class TunnelDeadReckoningEngine {
     }
 
     /**
-     * 項目四-1：接收來自 `Sensor.TYPE_LINEAR_ACCELERATION` 的線性加速度向量 (x, y, z)
-     * 偵測車輛明顯減速/煞車或塞車停等趨勢以動態衰減隧道內推算車速。
+     * 項目四-1：接收來自 `Sensor.TYPE_LINEAR_ACCELERATION` 的 3D 線性加速度向量 (x, y, z)
+     * 同時支援直立車架（縱向煞車/加速沿 Z 軸 `az`）與平放車架（沿 Y/X 軸），動態衰減隧道內推算車速。
      */
     fun onLinearAccelerationSample(ax: Float, ay: Float, az: Float) {
-        // 取水平面主要運動軸加速度，並過濾微小震動雜訊 (< 0.25 m/s^2)
-        val horizontalSigned = if (abs(ay) >= abs(ax)) ay.toDouble() else ax.toDouble()
-        latestLongitudinalAccelMps2 = if (abs(horizontalSigned) < 0.25) {
+        // 選取能量最大的縱向候選軸（涵蓋直立車架 Z 軸與平放車架 Y/X 軸），過濾微小震動 (< 0.25 m/s^2)
+        val dominantSigned = when {
+            abs(az) >= abs(ay) && abs(az) >= abs(ax) -> az.toDouble()
+            abs(ay) >= abs(ax) -> ay.toDouble()
+            else -> ax.toDouble()
+        }
+        latestLongitudinalAccelMps2 = if (abs(dominantSigned) < 0.25) {
             0.0
         } else {
             // 採用低通濾波平滑化加速度，優先反映煞車減速趨勢
-            (latestLongitudinalAccelMps2 * 0.7) + (horizontalSigned.coerceIn(-4.5, 2.0) * 0.3)
+            (latestLongitudinalAccelMps2 * 0.7) + (dominantSigned.coerceIn(-4.5, 2.0) * 0.3)
         }
     }
 

@@ -74,11 +74,17 @@ object GeohashUtil {
         longitude: Double,
         precision: Int = DEFAULT_PRECISION
     ): List<String> {
+        val totalBits = precision.coerceIn(1, 12) * 5
+        val lonBits = (totalBits + 1) / 2
+        val latBits = totalBits / 2
+        val latStep = 180.0 / (1L shl latBits).toDouble()
+        val lonStep = 360.0 / (1L shl lonBits).toDouble()
+
         val hashes = LinkedHashSet<String>(9)
         for (dLat in -1..1) {
             for (dLon in -1..1) {
-                val lat = (latitude + dLat * LAT_STEP_P6).coerceIn(-89.999, 89.999)
-                val lon = (longitude + dLon * LON_STEP_P6).coerceIn(-179.999, 179.999)
+                val lat = (latitude + dLat * latStep).coerceIn(-89.999, 89.999)
+                val lon = (longitude + dLon * lonStep).coerceIn(-179.999, 179.999)
                 hashes.add(encode(lat, lon, precision))
             }
         }
