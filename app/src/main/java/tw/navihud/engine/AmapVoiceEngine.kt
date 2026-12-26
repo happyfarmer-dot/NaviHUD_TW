@@ -186,85 +186,8 @@ class AmapVoiceEngine(context: Context) : TextToSpeech.OnInitListener {
             }
         }
 
-        // 3. Priority 2：路口放大視窗與車道／上橋引導
-        val jv = state.junctionViewState
-        val nav = state.navInstruction
-        val dest = nav.roadDestination
-        if (nav.primaryDirection != ManeuverDirection.STRAIGHT && dest.isNotBlank() && !dest.contains("等待")) {
-            val turnStage = decideTurnVoiceStage(nav.distanceMeters, nav.isExitOrHighway)
-            if (turnStage != TurnVoiceStage.NONE) {
-                val key = "TURN_${dest}_${nav.primaryDirection}_$turnStage"
-                if (canSpeak(key, now, 90_000L)) {
-                    val actionSpeak = directionToChinese(nav.primaryDirection)
-                    when (turnStage) {
-                        TurnVoiceStage.PRE -> {
-                            val distSpeak = if (nav.distanceMeters >= 1000) {
-                                String.format(Locale.TAIWAN, "%.1f公里", nav.distanceMeters / 1000.0)
-                            } else "${(nav.distanceMeters / 50) * 50}公尺"
-                            val exitTag = if (nav.isExitOrHighway) "出口" else ""
-                            speakImmediate("前方${distSpeak}${actionSpeak}${exitTag}，前往$dest", flushQueue = false)
-                        }
-                        TurnVoiceStage.LANE -> {
-                            val lanePrompt = if (jv.isVisible) buildLanePromptText(jv) else ""
-                            speakImmediate("${lanePrompt}準備${actionSpeak}", flushQueue = false)
-                        }
-                        TurnVoiceStage.EXEC -> {
-                            playDingDong()
-                            speakImmediate("請$actionSpeak", flushQueue = true)
-                        }
-                        TurnVoiceStage.NONE -> Unit
-                    }
-                    return
-                }
-            }
-        }
-
-        // 4. Priority 3：高信心度紅綠燈語音倒數與起步提醒（僅在鏡頭實測/手動校準/已學習週期時播報，絕不對假秒數亂叫）
-        val tl = state.trafficLightCountdown
-        if (tl.isActive) {
-            val prevPhase = lastSpokenTrafficLightPhase
-            val isStoppedOrSlow = state.gpsSpeedKmh <= 12
-
-            // (A) 紅轉綠瞬間：若車輛停等中，立刻播報「綠燈亮了，請起步」
-            if (prevPhase == TrafficLightPhase.RED && tl.currentPhase == TrafficLightPhase.GREEN && isStoppedOrSlow) {
-                if (canSpeak("TL_GREEN_GO", now, 8_000L)) {
-                    playDingDong()
-                    speakImmediate("綠燈請起步", flushQueue = true)
-                }
-            }
-
-            // (B) 紅燈倒數語音：剩 5 秒提醒準備起步，3、2、1 逐秒語音倒數
-            if (tl.currentPhase == TrafficLightPhase.RED && tl.hasReliableCountdown && tl.remainingSeconds > 0) {
-                val sec = tl.remainingSeconds
-                if (isStoppedOrSlow && sec in 1..5 && sec != lastSpokenRedCountdownSec) {
-                    lastSpokenRedCountdownSec = sec
-                    when (sec) {
-                        5 -> speakImmediate("紅燈即將結束，準備起步", flushQueue = true)
-                        3, 2, 1 -> playTick()
-                    }
-                } else if (!isStoppedOrSlow && sec >= 8 && state.gpsSpeedKmh >= 20) {
-                    if (canSpeak("TL_APPROACH_${tl.intersectionName}", now, 18_000L)) {
-                        speakImmediate(
-                            "前方紅燈剩${sec}秒，請提前鬆油門減速",
-                            flushQueue = false
-                        )
-                    }
-                }
-            } else {
-                lastSpokenRedCountdownSec = -1
-            }
-
-            if (tl.currentPhase != TrafficLightPhase.NONE) {
-                lastSpokenTrafficLightPhase = tl.currentPhase
-            }
-        } else {
-            lastSpokenRedCountdownSec = -1
-            lastSpokenTrafficLightPhase = TrafficLightPhase.NONE
-        }
+        // v5.2.0：依使用者需求取消一般導航轉彎語音與紅綠燈語音，僅保留固定/區間/科技執法等測速拍照語音提醒
     }
-
-    private var lastSpokenRedCountdownSec: Int = -1
-    private var lastSpokenTrafficLightPhase: TrafficLightPhase = TrafficLightPhase.NONE
 
     data class CameraAudioDecision(
         val shouldSpeak: Boolean,

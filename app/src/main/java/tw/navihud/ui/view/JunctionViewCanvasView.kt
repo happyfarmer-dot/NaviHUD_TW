@@ -996,21 +996,13 @@ class JunctionViewCanvasView @JvmOverloads constructor(
         canvas.drawRect(0f, h * 0.62f, w, h, fillPaint)
         fillPaint.shader = null
 
-        // 3. 依 Google Maps 當下轉向方向於真實路面上疊加高德風格黃色漸層大箭頭
-        val dir = state.primaryDirection
-        val isLeft = DrivingSanityGuard.isLeftManeuver(dir)
-        val isRight = DrivingSanityGuard.isRightManeuver(dir)
-        val startX = when {
-            isLeft -> w * 0.36f
-            isRight -> w * 0.64f
-            else -> w * 0.50f
-        }
-        val endX = when {
-            isLeft -> w * 0.16f
-            isRight -> w * 0.84f
-            else -> w * 0.50f
-        }
-        val endY = if (isLeft || isRight) h * 0.52f else h * 0.44f
+        // 3. v5.2.0：依實際 exitBearing 角度（而非僅左/右三段）精準疊加高德風格黃色轉向箭頭
+        val relDeg = (((state.exitBearing % 360) + 540) % 360) - 180 // -180..+180 (0=直行, -90=左轉, +90=右轉)
+        val clampedDeg = relDeg.coerceIn(-120, 120)
+        val turnFrac = (clampedDeg / 90f).coerceIn(-1.2f, 1.2f)
+        val startX = (w * (0.50f + turnFrac * 0.10f)).coerceIn(w * 0.32f, w * 0.68f)
+        val endX = (w * (0.50f + turnFrac * 0.34f)).coerceIn(dp(26f), w - dp(26f))
+        val endY = (h * (0.44f + kotlin.math.abs(turnFrac) * 0.10f)).coerceIn(h * 0.40f, h * 0.60f)
         drawThickYellowGuidanceArrow(
             canvas = canvas,
             x0 = startX,
@@ -1067,10 +1059,12 @@ class JunctionViewCanvasView @JvmOverloads constructor(
             gy += gridStep
         }
 
-        // 車頭向上投影：車輛位於畫面下方 (w*0.50, h*0.66)，前方 ~115m 完整映入畫布
+        // v5.2.0：車頭向上投影＋依路口距離自動縮放，確保前方待轉彎路口精準落在畫面中央
         val originX = w * 0.50f
-        val originY = h * 0.66f
-        val pxPerMeter = (minOf(w, h) / 118f).coerceIn(dp(1.2f), dp(3.8f))
+        val originY = h * 0.72f
+        val distM = state.distanceMeters.coerceIn(25, 220).toFloat()
+        val viewRangeM = (distM * 1.65f).coerceIn(80f, 260f)
+        val pxPerMeter = (h * 0.62f / viewRangeM).coerceIn(dp(0.85f), dp(3.8f))
 
         val surfaceWays = state.realRoadPolylines.filter { !it.isBridge }
         val bridgeWays = state.realRoadPolylines.filter { it.isBridge }
@@ -1161,18 +1155,56 @@ class JunctionViewCanvasView @JvmOverloads constructor(
             strokePaint.pathEffect = null
         }
 
-        // 6. 醒目黃色漸層轉向引導箭頭（自車輛位置指向 exitBearing 方向）
-        val junctionY = h * 0.42f
-        val exitCanvasRad = Math.toRadians((state.exitBearing - 90).toDouble())
+        // 6. v5.2.0：將轉向箭頭樞紐與指向精準吸附至 OSM 實際待轉彎道路折線
+        val idealJunctionY = (originY - distM * pxPerMeter).coerceIn(h * 0.24f, h * 0.56f)
+        var pivotX = originX
+        var pivotY = idealJunctionY
+        var snappedRad = Math.toRadians((state.exitBearing - 90).toDouble())
+        val targetDeg = ((state.exitBearing % 360) + 360) % 360
+        var bestScore = Float.MAX_VALUE
+        for (way in state.realRoadPolylines) {
+            val pts = way.pointsMeters
+            for (i in 0 until pts.size - 1) {
+                val (ax, ay) = pts[i]
+                val (bx, by) = pts[i + 1]
+                // 候選點需位於前方路口附近 (dx 在 +-35m, dy 在 distM +-45m)
+                val segMidX = (ax + bx) * 0.5f
+                val segMidY = (ay + by) * 0.5f
+                if (kotlin.math.abs(segMidX) > 45f || kotlin.math.abs(segMidY - distM) > 55f) continue
+                // 檢查 A->B 與 B->A 兩個方向，找出最貼近 exitBearing 的真實出口道路向量
+                for (dirSign in intArrayOf(1, -1)) {
+                    val vx = if (dirSign == 1) (bx - ax) else (ax - bx)
+                    val vy = if (dirSign == 1) (by - ay) else (ay - by)
+                    val segLen = kotlin.math.hypot(vx.toDouble(), vy.toDouble()).toFloat()
+                    if (segLen < 4f) continue
+                    // 轉為車頭向上方位角 (0=正前, 90=右, 270=左)
+                    val segBearing = ((Math.toDegrees(kotlin.math.atan2(vx.toDouble(), vy.toDouble())) % 360.0) + 360.0) % 360.0
+                    val diff = kotlin.math.abs(((segBearing - targetDeg + 540.0) % 360.0) - 180.0).toFloat()
+                    if (diff <= 50f) {
+                        val px0 = if (dirSign == 1) ax else bx
+                        val py0 = if (dirSign == 1) ay else by
+                        val distToIdeal = kotlin.math.hypot(px0.toDouble(), (py0 - distM).toDouble()).toFloat()
+                        val score = diff * 1.4f + distToIdeal
+                        if (score < bestScore) {
+                            bestScore = score
+                            pivotX = (originX + px0 * pxPerMeter).coerceIn(w * 0.25f, w * 0.75f)
+                            pivotY = (originY - py0 * pxPerMeter).coerceIn(h * 0.22f, h * 0.58f)
+                            snappedRad = kotlin.math.atan2(-vy.toDouble(), vx.toDouble())
+                        }
+                    }
+                }
+            }
+        }
+        val junctionY = pivotY
         val arrowLen = minOf(w, h) * 0.34f
-        val endX = (originX + arrowLen * kotlin.math.cos(exitCanvasRad).toFloat()).coerceIn(dp(24f), w - dp(24f))
-        val endY = (junctionY + arrowLen * kotlin.math.sin(exitCanvasRad).toFloat()).coerceIn(dp(24f), h * 0.72f)
+        val endX = (pivotX + arrowLen * kotlin.math.cos(snappedRad).toFloat()).coerceIn(dp(24f), w - dp(24f))
+        val endY = (pivotY + arrowLen * kotlin.math.sin(snappedRad).toFloat()).coerceIn(dp(24f), h * 0.72f)
         drawThickYellowGuidanceArrow(
             canvas = canvas,
             x0 = originX,
-            y0 = h * 0.80f,
-            x1 = originX,
-            y1 = junctionY,
+            y0 = originY,
+            x1 = pivotX,
+            y1 = pivotY,
             x2 = endX,
             y2 = endY
         )

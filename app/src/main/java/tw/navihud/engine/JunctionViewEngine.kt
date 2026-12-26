@@ -92,7 +92,8 @@ object JunctionViewEngine {
         isMinimal3dMode: Boolean = false,
         isHudMirrored: Boolean = false,
         speedLimitKmh: Int = 60,
-        realRoadPolylines: List<tw.navihud.data.model.OsmRoadPolyline> = emptyList()
+        realRoadPolylines: List<tw.navihud.data.model.OsmRoadPolyline> = emptyList(),
+        streetViewBitmap: android.graphics.Bitmap? = null
     ): JunctionViewState {
         if (!isEnabled || crossViewMode == tw.navihud.data.model.CrossViewMode.NONE) {
             return JunctionViewState(
@@ -194,6 +195,7 @@ object JunctionViewEngine {
                 enterBearing = osrmGeometry.enterBearingRelative,
                 exitBearing = alignedExitBearing,
                 realRoadPolylines = realRoadPolylines,
+                streetViewBitmap = streetViewBitmap,
                 isMinimal3dMode = isMinimal3dMode,
                 isHudMirrored = isHudMirrored,
                 currentSpeedKmh = gpsSpeedKmh,
@@ -299,6 +301,7 @@ object JunctionViewEngine {
                 enterBearing = 180,
                 exitBearing = exitBearing,
                 realRoadPolylines = realRoadPolylines,
+                streetViewBitmap = streetViewBitmap,
                 isMinimal3dMode = isMinimal3dMode,
                 isHudMirrored = isHudMirrored,
                 currentSpeedKmh = gpsSpeedKmh,
@@ -371,6 +374,7 @@ object JunctionViewEngine {
             enterBearing = 180,
             exitBearing = exitBearing,
             realRoadPolylines = realRoadPolylines,
+                streetViewBitmap = streetViewBitmap,
             isMinimal3dMode = isMinimal3dMode,
             isHudMirrored = isHudMirrored,
             currentSpeedKmh = gpsSpeedKmh,
@@ -455,6 +459,7 @@ object JunctionViewEngine {
                 distanceMeters = candidate.distanceMeters,
                 trafficLight = candidate.trafficLight,
                 realRoadPolylines = candidate.realRoadPolylines.ifEmpty { previous.realRoadPolylines },
+                streetViewBitmap = candidate.streetViewBitmap ?: previous.streetViewBitmap,
                 isMinimal3dMode = candidate.isMinimal3dMode,
                 isHudMirrored = candidate.isHudMirrored,
                 currentSpeedKmh = candidate.currentSpeedKmh,

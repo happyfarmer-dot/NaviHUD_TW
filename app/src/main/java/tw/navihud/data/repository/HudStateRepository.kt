@@ -441,7 +441,8 @@ object HudStateRepository {
                 nearbyOsmJunction = latestNearbyOsmJunction,
                 detectedMapsLaneBar = latestDetectedMapsLaneBar,
                 trafficLight = current.trafficLightCountdown,
-                realRoadPolylines = latestProjectedPolylines
+                realRoadPolylines = latestProjectedPolylines,
+                streetViewBitmap = latestStreetViewBitmap?.takeIf { !it.isRecycled && _uiState.value.isGoogleStreetViewEnabled && _uiState.value.googleMapsApiKey.isNotBlank() }
             )
             current.copy(isJunctionViewEnabled = enabled, junctionViewState = jv)
         }
@@ -524,7 +525,8 @@ object HudStateRepository {
                 isMinimal3dMode = current.isMinimal3dMode,
                 isHudMirrored = current.isHudMirrorMode,
                 speedLimitKmh = current.effectiveSpeedLimitKmh,
-                realRoadPolylines = latestProjectedPolylines
+                realRoadPolylines = latestProjectedPolylines,
+                streetViewBitmap = latestStreetViewBitmap?.takeIf { !it.isRecycled && _uiState.value.isGoogleStreetViewEnabled && _uiState.value.googleMapsApiKey.isNotBlank() }
             )
             current.copy(
                 crossViewMode = mode,
@@ -617,7 +619,8 @@ object HudStateRepository {
                 isMinimal3dMode = current.isMinimal3dMode,
                 isHudMirrored = current.isHudMirrorMode,
                 speedLimitKmh = current.effectiveSpeedLimitKmh,
-                realRoadPolylines = latestProjectedPolylines
+                realRoadPolylines = latestProjectedPolylines,
+                streetViewBitmap = latestStreetViewBitmap?.takeIf { !it.isRecycled && _uiState.value.isGoogleStreetViewEnabled && _uiState.value.googleMapsApiKey.isNotBlank() }
             )
             val stabilizedJv = JunctionViewEngine.stabilizeJunctionView(current.junctionViewState, rawJv)
             current.copy(
@@ -674,7 +677,8 @@ object HudStateRepository {
             isMinimal3dMode = currentState.isMinimal3dMode,
             isHudMirrored = currentState.isHudMirrorMode,
             speedLimitKmh = currentState.effectiveSpeedLimitKmh,
-                realRoadPolylines = latestProjectedPolylines
+                realRoadPolylines = latestProjectedPolylines,
+                streetViewBitmap = latestStreetViewBitmap?.takeIf { !it.isRecycled && _uiState.value.isGoogleStreetViewEnabled && _uiState.value.googleMapsApiKey.isNotBlank() }
             )
         val junctionView = JunctionViewEngine.stabilizeJunctionView(currentState.junctionViewState, rawJv)
 
@@ -721,7 +725,8 @@ object HudStateRepository {
                 isMinimal3dMode = current.isMinimal3dMode,
                 isHudMirrored = current.isHudMirrorMode,
                 speedLimitKmh = current.effectiveSpeedLimitKmh,
-                realRoadPolylines = latestProjectedPolylines
+                realRoadPolylines = latestProjectedPolylines,
+                streetViewBitmap = latestStreetViewBitmap?.takeIf { !it.isRecycled && _uiState.value.isGoogleStreetViewEnabled && _uiState.value.googleMapsApiKey.isNotBlank() }
             )
             current.copy(
                 laneAndJunctionGuidance = updatedLaneGuidance,
@@ -843,15 +848,20 @@ object HudStateRepository {
         // Google Maps Platform（選配）：若使用者已填入 API Key，背景抓取前方路口實景街景圖＋Google 官方道路速限
         val gmpKey = _uiState.value.googleMapsApiKey
         if (gmpKey.isNotBlank()) {
-            if (_uiState.value.isGoogleStreetViewEnabled && navDist in 1..380) {
-                val svKey = "$currentGeohash-${(bearing / 30f).roundToInt()}"
+            val navNow = _uiState.value.navInstruction
+            val isTurnOrComplex = navNow.primaryDirection != tw.navihud.data.model.ManeuverDirection.STRAIGHT ||
+                navNow.isExitOrHighway ||
+                _uiState.value.laneAndJunctionGuidance.bridgeAction != tw.navihud.data.model.BridgeComplexAction.NONE
+            if (_uiState.value.isGoogleStreetViewEnabled && isTurnOrComplex && navDist in 10..220) {
+                // v5.2.0：將街景座標精準投射至「待轉彎路口前約 16 公尺處」，避免提早數百公尺截到錯誤路段
+                val lookahead = (navDist - 16).coerceIn(8, 200).toDouble()
+                val rad = Math.toRadians(bearing.toDouble())
+                val targetLat = latitude + (lookahead * kotlin.math.cos(rad)) / 111_320.0
+                val cosLat = kotlin.math.cos(Math.toRadians(latitude)).coerceAtLeast(0.1)
+                val targetLon = longitude + (lookahead * kotlin.math.sin(rad)) / (111_320.0 * cosLat)
+                val svKey = "${(targetLat * 2500).roundToInt()}_${(targetLon * 2500).roundToInt()}_${(bearing / 30f).roundToInt()}"
                 if (queriedStreetViewKeys.add(svKey)) {
                     repoScope.launch {
-                        val lookahead = navDist.coerceIn(20, 110).toDouble()
-                        val rad = Math.toRadians(bearing.toDouble())
-                        val targetLat = latitude + (lookahead * kotlin.math.cos(rad)) / 111_320.0
-                        val cosLat = kotlin.math.cos(Math.toRadians(latitude)).coerceAtLeast(0.1)
-                        val targetLon = longitude + (lookahead * kotlin.math.sin(rad)) / (111_320.0 * cosLat)
                         val bmp = tw.navihud.engine.GoogleMapsPlatformClient.fetchStreetViewJunctionBitmapSync(
                             latitude = targetLat,
                             longitude = targetLon,
@@ -860,9 +870,16 @@ object HudStateRepository {
                         )
                         if (bmp != null) {
                             latestStreetViewBitmap = bmp
+                            _uiState.update { cur ->
+                                if (cur.isGoogleStreetViewEnabled && cur.googleMapsApiKey.isNotBlank()) {
+                                    cur.copy(junctionViewState = cur.junctionViewState.copy(streetViewBitmap = bmp))
+                                } else cur
+                            }
                         }
                     }
                 }
+            } else if (navDist > 260 || navDist <= 0) {
+                latestStreetViewBitmap = null
             }
             if (queriedRoadsLimitGeohashes.add(currentGeohash)) {
                 repoScope.launch {
@@ -1151,7 +1168,8 @@ object HudStateRepository {
                 isMinimal3dMode = current.isMinimal3dMode,
                 isHudMirrored = current.isHudMirrorMode,
                 speedLimitKmh = activeLimit,
-                realRoadPolylines = latestProjectedPolylines
+                realRoadPolylines = latestProjectedPolylines,
+                streetViewBitmap = latestStreetViewBitmap?.takeIf { !it.isRecycled && _uiState.value.isGoogleStreetViewEnabled && _uiState.value.googleMapsApiKey.isNotBlank() }
             )
             val stabilizedJv = JunctionViewEngine.stabilizeJunctionView(current.junctionViewState, rawJv)
             val svBmp = if (current.isGoogleStreetViewEnabled && current.googleMapsApiKey.isNotBlank()) latestStreetViewBitmap else null
@@ -1586,7 +1604,8 @@ object HudStateRepository {
                     laneGuidance = laneGuidance,
                     nearbyOsmJunction = latestNearbyOsmJunction,
                     detectedMapsLaneBar = null,
-                realRoadPolylines = latestProjectedPolylines
+                realRoadPolylines = latestProjectedPolylines,
+                streetViewBitmap = latestStreetViewBitmap?.takeIf { !it.isRecycled && _uiState.value.isGoogleStreetViewEnabled && _uiState.value.googleMapsApiKey.isNotBlank() }
             )
 
                 val simSpeed = if (isBridgeStage) 48 else 34
@@ -1770,7 +1789,8 @@ object HudStateRepository {
             isMinimal3dMode = current.isMinimal3dMode,
             isHudMirrored = current.isHudMirrorMode,
             speedLimitKmh = speedLimit,
-                realRoadPolylines = latestProjectedPolylines
+                realRoadPolylines = latestProjectedPolylines,
+                streetViewBitmap = latestStreetViewBitmap?.takeIf { !it.isRecycled && _uiState.value.isGoogleStreetViewEnabled && _uiState.value.googleMapsApiKey.isNotBlank() }
             )
 
         _uiState.update { state ->
