@@ -51,7 +51,9 @@ class CameraTrafficLightRecognizer(
     @Volatile
     private var lastAnalyzedFrameMs: Long = 0L
 
-    private val frameRgbBuffer = IntArray(320 * 240)
+    private val frameRgbBuffer = IntArray(640 * 480)
+    private var rotatedBuffer = IntArray(640 * 480)
+    private var sensorOrientationDeg = 90
 
     fun isRunning(): Boolean = isStarted
 
@@ -99,7 +101,11 @@ class CameraTrafficLightRecognizer(
             return
         }
 
-        val reader = ImageReader.newInstance(320, 240, ImageFormat.YUV_420_888, 2)
+        sensorOrientationDeg = runCatching {
+            manager.getCameraCharacteristics(cameraId)
+                .get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+        }.getOrDefault(90)
+        val reader = ImageReader.newInstance(640, 480, ImageFormat.YUV_420_888, 2)
         reader.setOnImageAvailableListener({ r ->
             val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
             try {
@@ -110,7 +116,14 @@ class CameraTrafficLightRecognizer(
                     val h = image.height
                     val rgb = if (w * h == frameRgbBuffer.size) frameRgbBuffer else IntArray(w * h)
                     convertYuv420ToArgb(image, rgb)
-                    val result = visionAnalyzer.analyzeArgbFrame(rgb, w, h, now)
+                    val rot = ((sensorOrientationDeg % 360) + 360) % 360
+                    val result = if (rot == 90 || rot == 270) {
+                        if (rotatedBuffer.size != w * h) rotatedBuffer = IntArray(w * h)
+                        rotateArgb(rgb, w, h, rot, rotatedBuffer)
+                        visionAnalyzer.analyzeArgbFrame(rotatedBuffer, h, w, now)
+                    } else {
+                        visionAnalyzer.analyzeArgbFrame(rgb, w, h, now)
+                    }
                     onResult(result)
                 }
             } catch (_: Exception) {
@@ -244,8 +257,8 @@ class CameraTrafficLightRecognizer(
         val uvRowStride = uPlane.rowStride
         val uvPixelStride = uPlane.pixelStride
 
-        // 僅轉換上方 52% ROI 像素，節省一半 CPU 耗電！
-        val scanH = (height * 0.52f).toInt().coerceAtMost(height)
+        // v5.1.0：感光元件為橫向，需轉換全幅後再依 SENSOR_ORIENTATION 旋轉
+        val scanH = height
         for (y in 0 until scanH) {
             val yRow = y * yRowStride
             val uvRow = (y shr 1) * uvRowStride
@@ -266,6 +279,19 @@ class CameraTrafficLightRecognizer(
                 if (b < 0) b = 0 else if (b > 255) b = 255
 
                 outArgb[outRow + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+    }
+
+    /** 將橫向感光元件影像旋轉為直立（90 = 順時針）。輸出尺寸為 h x w。 */
+    private fun rotateArgb(src: IntArray, w: Int, h: Int, rot: Int, dst: IntArray) {
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val nx: Int
+                val ny: Int
+                if (rot == 90) { nx = h - 1 - y; ny = x } else { nx = y; ny = w - 1 - x }
+                dst[ny * h + nx] = src[row + x]
             }
         }
     }

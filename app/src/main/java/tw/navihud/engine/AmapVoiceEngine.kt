@@ -189,23 +189,33 @@ class AmapVoiceEngine(context: Context) : TextToSpeech.OnInitListener {
         // 3. Priority 2：路口放大視窗與車道／上橋引導
         val jv = state.junctionViewState
         val nav = state.navInstruction
-        if (jv.isVisible && nav.distanceMeters in 20..380) {
-            val stage = if (nav.distanceMeters <= 120) "IMM" else "PREP"
-            val key = "JV_${nav.roadDestination}_${nav.primaryDirection}_$stage"
-            if (canSpeak(key, now, 12_000L)) {
-                val lanePrompt = buildLanePromptText(jv)
-                val distSpeak = if (nav.distanceMeters >= 1000) {
-                    String.format(Locale.TAIWAN, "%.1f公里", nav.distanceMeters / 1000.0)
-                } else {
-                    "${nav.distanceMeters}公尺"
+        val dest = nav.roadDestination
+        if (nav.primaryDirection != ManeuverDirection.STRAIGHT && dest.isNotBlank() && !dest.contains("等待")) {
+            val turnStage = decideTurnVoiceStage(nav.distanceMeters, nav.isExitOrHighway)
+            if (turnStage != TurnVoiceStage.NONE) {
+                val key = "TURN_${dest}_${nav.primaryDirection}_$turnStage"
+                if (canSpeak(key, now, 90_000L)) {
+                    val actionSpeak = directionToChinese(nav.primaryDirection)
+                    when (turnStage) {
+                        TurnVoiceStage.PRE -> {
+                            val distSpeak = if (nav.distanceMeters >= 1000) {
+                                String.format(Locale.TAIWAN, "%.1f公里", nav.distanceMeters / 1000.0)
+                            } else "${(nav.distanceMeters / 50) * 50}公尺"
+                            val exitTag = if (nav.isExitOrHighway) "出口" else ""
+                            speakImmediate("前方${distSpeak}${actionSpeak}${exitTag}，前往$dest", flushQueue = false)
+                        }
+                        TurnVoiceStage.LANE -> {
+                            val lanePrompt = if (jv.isVisible) buildLanePromptText(jv) else ""
+                            speakImmediate("${lanePrompt}準備${actionSpeak}", flushQueue = false)
+                        }
+                        TurnVoiceStage.EXEC -> {
+                            playDingDong()
+                            speakImmediate("請$actionSpeak", flushQueue = true)
+                        }
+                        TurnVoiceStage.NONE -> Unit
+                    }
+                    return
                 }
-                val actionSpeak = directionToChinese(nav.primaryDirection)
-                val exitTag = if (nav.isExitOrHighway) "出口方向" else ""
-                speakImmediate(
-                    "前方${distSpeak}$lanePrompt$actionSpeak${exitTag}前往${nav.roadDestination}",
-                    flushQueue = false
-                )
-                return
             }
         }
 
@@ -218,7 +228,8 @@ class AmapVoiceEngine(context: Context) : TextToSpeech.OnInitListener {
             // (A) 紅轉綠瞬間：若車輛停等中，立刻播報「綠燈亮了，請起步」
             if (prevPhase == TrafficLightPhase.RED && tl.currentPhase == TrafficLightPhase.GREEN && isStoppedOrSlow) {
                 if (canSpeak("TL_GREEN_GO", now, 8_000L)) {
-                    speakImmediate("綠燈亮了，請起步", flushQueue = true)
+                    playDingDong()
+                    speakImmediate("綠燈請起步", flushQueue = true)
                 }
             }
 
@@ -228,10 +239,8 @@ class AmapVoiceEngine(context: Context) : TextToSpeech.OnInitListener {
                 if (isStoppedOrSlow && sec in 1..5 && sec != lastSpokenRedCountdownSec) {
                     lastSpokenRedCountdownSec = sec
                     when (sec) {
-                        5 -> speakImmediate("紅燈剩5秒，準備起步", flushQueue = true)
-                        3 -> speakImmediate("3", flushQueue = true)
-                        2 -> speakImmediate("2", flushQueue = true)
-                        1 -> speakImmediate("1", flushQueue = true)
+                        5 -> speakImmediate("紅燈即將結束，準備起步", flushQueue = true)
+                        3, 2, 1 -> playTick()
                     }
                 } else if (!isStoppedOrSlow && sec >= 8 && state.gpsSpeedKmh >= 20) {
                     if (canSpeak("TL_APPROACH_${tl.intersectionName}", now, 18_000L)) {
@@ -263,7 +272,26 @@ class AmapVoiceEngine(context: Context) : TextToSpeech.OnInitListener {
         val announcementText: String = ""
     )
 
+    enum class TurnVoiceStage { NONE, PRE, LANE, EXEC }
+
     companion object {
+        /** 高德式四段鎖定播報：遠距預告 / 車道準備 / 執行（叮咚＋短指令）。 */
+        fun decideTurnVoiceStage(distanceMeters: Int, isHighway: Boolean): TurnVoiceStage = if (isHighway) {
+            when (distanceMeters) {
+                in 1000..1300 -> TurnVoiceStage.PRE
+                in 400..600 -> TurnVoiceStage.LANE
+                in 80..130 -> TurnVoiceStage.EXEC
+                else -> TurnVoiceStage.NONE
+            }
+        } else {
+            when (distanceMeters) {
+                in 450..650 -> TurnVoiceStage.PRE
+                in 160..300 -> TurnVoiceStage.LANE
+                in 25..65 -> TurnVoiceStage.EXEC
+                else -> TurnVoiceStage.NONE
+            }
+        }
+
         /**
          * 純函式紅燈倒數語音文案決策器（供單元測試直接驗證 5 秒準備起步與 3-2-1 倒數行為）
          */
@@ -382,6 +410,16 @@ class AmapVoiceEngine(context: Context) : TextToSpeech.OnInitListener {
         if (nowMs - last < cooldownMs) return false
         cooldownMap[key] = nowMs
         return true
+    }
+
+    private fun playTick() {
+        runCatching { toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 90) }
+    }
+
+    private fun playDingDong() {
+        runCatching {
+            toneGenerator?.startTone(ToneGenerator.TONE_PROP_ACK, 260)
+        }
     }
 
     fun playWarningChime() {

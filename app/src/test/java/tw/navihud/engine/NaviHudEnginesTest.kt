@@ -1246,4 +1246,17 @@ class NaviHudEnginesTest {
         assertFalse("預設不可硬編碼雪山隧道", st.tunnelName.contains("雪山隧道"))
         assertTrue("Z 軸煞車減速應衰減推算車速 (< 80 km/h)", st.lockedSpeedKmh < 80.0)
     }
+
+    @Test
+    fun testV510AmapClarity() {
+        assertFalse(JunctionViewEngine.shouldTriggerJunctionView(ManeuverDirection.STRAIGHT, "直行中正路", false, tw.navihud.data.model.BridgeComplexAction.NONE, null, 4))
+        assertTrue(JunctionViewEngine.shouldTriggerJunctionView(ManeuverDirection.STRAIGHT, "上高架橋", false, tw.navihud.data.model.BridgeComplexAction.TAKE_BRIDGE_ON_RAMP, null, 3))
+        assertTrue(JunctionViewEngine.shouldTriggerJunctionView(ManeuverDirection.STRAIGHT, "進入圓環", false, tw.navihud.data.model.BridgeComplexAction.NONE, null, 3))
+        assertEquals(AmapVoiceEngine.TurnVoiceStage.PRE, AmapVoiceEngine.decideTurnVoiceStage(500, false))
+        assertEquals(AmapVoiceEngine.TurnVoiceStage.LANE, AmapVoiceEngine.decideTurnVoiceStage(200, false))
+        assertEquals(AmapVoiceEngine.TurnVoiceStage.EXEC, AmapVoiceEngine.decideTurnVoiceStage(40, false))
+        assertEquals(AmapVoiceEngine.TurnVoiceStage.NONE, AmapVoiceEngine.decideTurnVoiceStage(380, false))
+        assertEquals(AmapVoiceEngine.TurnVoiceStage.PRE, AmapVoiceEngine.decideTurnVoiceStage(1200, true))
+        assertEquals(AmapVoiceEngine.TurnVoiceStage.EXEC, AmapVoiceEngine.decideTurnVoiceStage(100, true))
+    }
 }

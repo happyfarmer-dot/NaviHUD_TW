@@ -440,7 +440,8 @@ object HudStateRepository {
                 laneGuidance = current.laneAndJunctionGuidance,
                 nearbyOsmJunction = latestNearbyOsmJunction,
                 detectedMapsLaneBar = latestDetectedMapsLaneBar,
-                trafficLight = current.trafficLightCountdown
+                trafficLight = current.trafficLightCountdown,
+                realRoadPolylines = latestProjectedPolylines
             )
             current.copy(isJunctionViewEnabled = enabled, junctionViewState = jv)
         }
@@ -522,7 +523,8 @@ object HudStateRepository {
                 osrmGeometry = latestOsrmGeometry,
                 isMinimal3dMode = current.isMinimal3dMode,
                 isHudMirrored = current.isHudMirrorMode,
-                speedLimitKmh = current.effectiveSpeedLimitKmh
+                speedLimitKmh = current.effectiveSpeedLimitKmh,
+                realRoadPolylines = latestProjectedPolylines
             )
             current.copy(
                 crossViewMode = mode,
@@ -614,7 +616,8 @@ object HudStateRepository {
                 osrmGeometry = latestOsrmGeometry,
                 isMinimal3dMode = current.isMinimal3dMode,
                 isHudMirrored = current.isHudMirrorMode,
-                speedLimitKmh = current.effectiveSpeedLimitKmh
+                speedLimitKmh = current.effectiveSpeedLimitKmh,
+                realRoadPolylines = latestProjectedPolylines
             )
             val stabilizedJv = JunctionViewEngine.stabilizeJunctionView(current.junctionViewState, rawJv)
             current.copy(
@@ -670,8 +673,9 @@ object HudStateRepository {
             osrmGeometry = latestOsrmGeometry,
             isMinimal3dMode = currentState.isMinimal3dMode,
             isHudMirrored = currentState.isHudMirrorMode,
-            speedLimitKmh = currentState.effectiveSpeedLimitKmh
-        )
+            speedLimitKmh = currentState.effectiveSpeedLimitKmh,
+                realRoadPolylines = latestProjectedPolylines
+            )
         val junctionView = JunctionViewEngine.stabilizeJunctionView(currentState.junctionViewState, rawJv)
 
         _uiState.update {
@@ -1233,6 +1237,9 @@ object HudStateRepository {
         nowEpochMs: Long = System.currentTimeMillis()
     ): tw.navihud.data.model.TrafficLightCountdownState {
         if (!current.isHeavyAmapMode) return tw.navihud.data.model.TrafficLightCountdownState(isActive = false)
+        if (current.inferredRoadLevel == tw.navihud.data.model.RoadLevel.ELEVATED ||
+            (current.navInstruction.isExitOrHighway && gpsSpeedKmh >= 75)
+        ) return tw.navihud.data.model.TrafficLightCountdownState(isActive = false)
 
         val matchedSig = latestMatchedOsmSignal
         val signalOrGeoId = matchedSig?.signal?.id ?: currentGeohash.ifBlank { "default" }
@@ -1578,8 +1585,9 @@ object HudStateRepository {
                     nav = parsedNav,
                     laneGuidance = laneGuidance,
                     nearbyOsmJunction = latestNearbyOsmJunction,
-                    detectedMapsLaneBar = null
-                )
+                    detectedMapsLaneBar = null,
+                realRoadPolylines = latestProjectedPolylines
+            )
 
                 val simSpeed = if (isBridgeStage) 48 else 34
                 val tlState = LaneAndComplexJunctionAnalyzer.evaluateTrafficLightCountdown(
@@ -1761,8 +1769,9 @@ object HudStateRepository {
             osrmGeometry = osrmMock,
             isMinimal3dMode = current.isMinimal3dMode,
             isHudMirrored = current.isHudMirrorMode,
-            speedLimitKmh = speedLimit
-        )
+            speedLimitKmh = speedLimit,
+                realRoadPolylines = latestProjectedPolylines
+            )
 
         _uiState.update { state ->
             val dash = SpatialEnforcementEngine.calculateDashboardSpeedKmh(

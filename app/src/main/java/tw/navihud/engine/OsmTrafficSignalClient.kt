@@ -102,7 +102,7 @@ object OsmTrafficSignalClient {
         vehicleBearing: Float,
         candidates: List<OsmTrafficSignalEntity>,
         maxDistanceMeters: Double = 450.0,
-        minDistanceMeters: Double = 12.0,
+        minDistanceMeters: Double = 0.0,
         coneHalfAngleDeg: Double = 45.0
     ): MatchedTrafficSignal? {
         if (candidates.isEmpty()) return null
@@ -112,7 +112,9 @@ object OsmTrafficSignalClient {
             if (dist < minDistanceMeters || dist > maxDistanceMeters) continue
             val bearingToSig = initialBearingDegrees(vehicleLat, vehicleLon, sig.latitude, sig.longitude)
             val diff = angularDiffDegrees(vehicleBearing.toDouble(), bearingToSig)
-            if (diff > coneHalfAngleDeg) continue
+            // v5.1.0 停止線鎖定：距離 <= 15m（停在停止線前 / GPS 微越線）時方位角不可靠，放寬錐角
+            val effectiveCone = if (dist <= 15.0) 120.0 else coneHalfAngleDeg
+            if (diff > effectiveCone) continue
 
             if (best == null || dist < best.distanceMeters) {
                 best = MatchedTrafficSignal(

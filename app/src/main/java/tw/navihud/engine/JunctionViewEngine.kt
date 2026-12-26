@@ -46,6 +46,37 @@ object JunctionViewEngine {
         return if (isHighwayContext) TRIGGER_DISTANCE_HIGHWAY_METERS else TRIGGER_DISTANCE_METERS
     }
 
+    /**
+     * v5.1.0 高德式觸發規則：
+     * - 轉彎／靠左靠右／迴轉／出口匝道 -> 彈出
+     * - 直行時僅在「立體高架分流、國道分岔、圓環、五岔以上」才彈出；一般十字路口直行保持地圖清爽
+     */
+    fun shouldTriggerJunctionView(
+        dir: ManeuverDirection,
+        combinedText: String,
+        isExitOrHighway: Boolean,
+        bridgeAction: BridgeComplexAction,
+        osmTemplateType: String?,
+        osrmArmCount: Int
+    ): Boolean {
+        val isTurn = dir != ManeuverDirection.STRAIGHT && dir != ManeuverDirection.UNKNOWN
+        if (isTurn || isExitOrHighway) return true
+        if (bridgeAction == BridgeComplexAction.TAKE_BRIDGE_ON_RAMP ||
+            bridgeAction == BridgeComplexAction.TAKE_SIDE_SURFACE_ROAD ||
+            bridgeAction == BridgeComplexAction.ENTER_SYSTEM_RAMP ||
+            bridgeAction == BridgeComplexAction.MULTI_FORK_LEFT ||
+            bridgeAction == BridgeComplexAction.MULTI_FORK_RIGHT ||
+            bridgeAction == BridgeComplexAction.MULTI_FORK_CENTER
+        ) return true
+        if (combinedText.contains("圓環") || combinedText.contains("環島") ||
+            combinedText.contains("五岔") || combinedText.contains("多岔")
+        ) return true
+        val complexOsm = osmTemplateType == JunctionTemplateType.ROUNDABOUT_TOP_DOWN.name ||
+            osmTemplateType == JunctionTemplateType.FIVE_WAY_STAR_TOP_DOWN.name ||
+            osmTemplateType == JunctionTemplateType.INNER_OUTER_ELEVATED_SPLIT_3D.name
+        return complexOsm || osrmArmCount >= 5
+    }
+
     fun buildJunctionViewState(
         isEnabled: Boolean,
         nav: NavigationInstruction,
@@ -76,16 +107,14 @@ object JunctionViewEngine {
         val dir = nav.primaryDirection
         val combined = "${nav.rawTitle} ${nav.rawText}".trim()
 
-        val hasActionableTurnOrRamp = dir != ManeuverDirection.STRAIGHT && dir != ManeuverDirection.UNKNOWN ||
-                nav.isExitOrHighway ||
-                laneGuidance.bridgeAction != BridgeComplexAction.NONE ||
-                nearbyOsmJunction != null ||
-                (osrmGeometry != null && osrmGeometry.compassBearings.size >= 3) ||
-                combined.contains("圓環") ||
-                combined.contains("五岔") ||
-                combined.contains("多岔") ||
-                combined.contains("內側") ||
-                combined.contains("外側")
+        val hasActionableTurnOrRamp = shouldTriggerJunctionView(
+            dir = dir,
+            combinedText = combined,
+            isExitOrHighway = nav.isExitOrHighway,
+            bridgeAction = laneGuidance.bridgeAction,
+            osmTemplateType = nearbyOsmJunction?.templateType,
+            osrmArmCount = osrmGeometry?.compassBearings?.size ?: 0
+        )
 
         val maxTriggerDist = resolveTriggerDistanceMeters(nav, laneGuidance, gpsSpeedKmh, isElevatedRoad)
 

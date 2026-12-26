@@ -20,6 +20,8 @@ import java.util.concurrent.Executors
  *    自帶的白色車道輔助小圖示 (`GoogleMapsLaneBarDetector`)，在記憶體內偵測車道數與高亮車道位置
  *    (絕不渲染截圖本身，零殘影)，供 `JunctionViewEngine` 作為 OSM 圖資之外的第二道防線。
  */
+private const val ENABLE_SCREENSHOT_LANE_SCAN = false
+
 class MapsAccessibilityService : AccessibilityService() {
 
     companion object {
@@ -190,7 +192,8 @@ class MapsAccessibilityService : AccessibilityService() {
 
         val currentState = HudStateRepository.uiState.value
         val dist = currentState.navInstruction.distanceMeters
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+        // v5.1.0：停用截圖車道掃描（截圖會包含本 HUD 自身文字，造成自我回授誤判）
+        if (ENABLE_SCREENSHOT_LANE_SCAN && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             currentState.isJunctionViewEnabled &&
             dist in 1..450 &&
             now - lastLaneScanTimestampMs >= LANE_SCAN_INTERVAL_MS
