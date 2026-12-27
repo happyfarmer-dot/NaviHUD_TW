@@ -855,7 +855,7 @@ class HudOverlayService : Service(), SensorEventListener {
 
         val interval = state.intervalZoneStatus
         val alert = state.activeAlert
-        val isRampContext = state.navigationGuidance.isExitOrRamp || state.junctionViewState.junctionName.contains("匝道")
+        val isRampContext = state.navInstruction.isExitBadge || state.junctionViewState.junctionName.contains("匝道")
 
         when {
             interval.state == IntervalZoneState.IN_ZONE -> {
