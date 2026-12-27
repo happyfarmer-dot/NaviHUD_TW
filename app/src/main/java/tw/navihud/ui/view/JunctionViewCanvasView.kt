@@ -295,131 +295,185 @@ class JunctionViewCanvasView @JvmOverloads constructor(
     }
 
     // =========================================================================
-    // 模板 B：高架橋 / 國道出口分流 3D 透視圖 (images_21)
+    // 模板 B：高架橋 / 國道出口分流 3D 透視圖（對標模擬圖車規級高質感渲染）
     // =========================================================================
     private fun drawHighwayExit3D(canvas: Canvas, w: Float, h: Float) {
-        // 1. 藍天與遠景城市天際線
+        // 1. 深海軍藍車規底色（與模擬圖一致的高對比深色背景）
         fillPaint.shader = LinearGradient(
-            0f, 0f, 0f, h * 0.45f,
-            Color.parseColor("#FF60A5FA"),
-            Color.parseColor("#FFDBEAFE"),
+            0f, 0f, 0f, h,
+            Color.parseColor("#FF162235"),
+            Color.parseColor("#FF223047"),
             Shader.TileMode.CLAMP
         )
-        canvas.drawRect(0f, 0f, w, h * 0.46f, fillPaint)
+        canvas.drawRect(0f, 0f, w, h, fillPaint)
         fillPaint.shader = null
-
-        // 2. 下半部高架景觀綠地底色
-        fillPaint.color = Color.parseColor("#FF94A3B8")
-        canvas.drawRect(0f, h * 0.45f, w, h, fillPaint)
 
         val isLeftExit = state.primaryDirection == ManeuverDirection.SLIGHT_LEFT ||
                 state.primaryDirection == ManeuverDirection.EXIT_LEFT ||
                 state.primaryDirection == ManeuverDirection.TURN_LEFT
 
-        val horizonY = h * 0.36f
-        val horizonX = w * 0.50f
-
-        // 3. 3D 透視柏油主線道
-        val mainBotLeft = w * 0.14f
-        val mainBotRight = w * 0.78f
-        val mainTopLeft = horizonX - w * 0.08f
-        val mainTopRight = horizonX + w * 0.08f
-
-        path.reset()
-        path.moveTo(mainBotLeft, h)
-        path.lineTo(mainTopLeft, horizonY)
-        path.lineTo(mainTopRight, horizonY)
-        path.lineTo(mainBotRight, h)
-        path.close()
-        fillPaint.color = Color.parseColor("#FF1E293B")
-        canvas.drawPath(path, fillPaint)
-
-        // 4. 分離出口匝道 (右側或左側向外弧形延伸)
-        val rampStartBot = if (isLeftExit) w * 0.04f else w * 0.72f
-        val rampEndBot = if (isLeftExit) mainBotLeft + w * 0.14f else w * 0.96f
-        val rampTipX = if (isLeftExit) w * 0.16f else w * 0.84f
-        val rampTipY = h * 0.44f
-
-        path.reset()
-        path.moveTo(rampStartBot, h)
-        path.quadTo(
-            if (isLeftExit) w * 0.20f else w * 0.76f,
-            h * 0.62f,
-            rampTipX - dp(16f),
-            rampTipY
-        )
-        path.lineTo(rampTipX + dp(18f), rampTipY)
-        path.quadTo(
-            if (isLeftExit) w * 0.34f else w * 0.90f,
-            h * 0.68f,
-            rampEndBot,
-            h
-        )
-        path.close()
-        fillPaint.color = Color.parseColor("#FF1E293B")
-        canvas.drawPath(path, fillPaint)
-
-        // 5. 高架護欄與隔音牆邊線
-        strokePaint.color = Color.parseColor("#FFE2E8F0")
-        strokePaint.strokeWidth = dp(3.5f)
-        strokePaint.pathEffect = null
-        canvas.drawLine(mainBotLeft, h, mainTopLeft, horizonY, strokePaint)
-        canvas.drawLine(mainTopRight, horizonY, mainBotRight, h, strokePaint)
-
-        // 6. 3D 透視車道虛線
-        val laneCount = state.laneCount.coerceIn(2, 5)
-        strokePaint.color = Color.parseColor("#CCFFFFFF")
-        strokePaint.strokeWidth = dp(1.5f)
-        strokePaint.pathEffect = DashPathEffect(floatArrayOf(dp(10f), dp(8f)), 0f)
-        for (i in 1 until laneCount) {
-            val frac = i.toFloat() / laneCount.toFloat()
-            val bx = mainBotLeft + (mainBotRight - mainBotLeft) * frac
-            val tx = mainTopLeft + (mainTopRight - mainTopLeft) * frac
-            canvas.drawLine(bx, h, tx, horizonY, strokePaint)
+        canvas.save()
+        if (isLeftExit) {
+            // 左側出口鏡像翻轉繪製，確保左右出口皆具備同等 3D 精緻度
+            canvas.scale(-1f, 1f, w * 0.5f, h * 0.5f)
         }
+
+        // 2. 遠端高架匝道橋墩與橋體底部陰影（3D 立體層次）
+        fillPaint.color = Color.parseColor("#FF0F172A")
+        val pierTopY = h * 0.44f
+        canvas.drawRect(w * 0.78f, pierTopY, w * 0.82f, h * 0.64f, fillPaint)
+        canvas.drawRect(w * 0.90f, pierTopY - dp(6f), w * 0.94f, h * 0.58f, fillPaint)
+
+        // 匝道橋腹側深灰立體厚度
+        path.reset()
+        path.moveTo(w * 0.64f, h * 0.44f)
+        path.cubicTo(w * 0.72f, h * 0.34f, w * 0.86f, h * 0.32f, w, h * 0.32f)
+        path.lineTo(w, h * 0.44f)
+        path.cubicTo(w * 0.86f, h * 0.44f, w * 0.74f, h * 0.46f, w * 0.68f, h * 0.56f)
+        path.close()
+        fillPaint.color = Color.parseColor("#FF334155")
+        canvas.drawPath(path, fillPaint)
+
+        // 3. 主線高架柏油路面（延伸至頂端地平線，自然透視收斂）
+        val mainBotL = w * 0.08f
+        val mainBotR = w * 0.68f
+        val mainTopL = w * 0.38f
+        val mainTopR = w * 0.54f
+
+        path.reset()
+        path.moveTo(mainBotL, h)
+        path.lineTo(mainTopL, 0f)
+        path.lineTo(mainTopR, 0f)
+        path.lineTo(mainBotR, h)
+        path.close()
+        fillPaint.color = Color.parseColor("#FF2E3A4D")
+        canvas.drawPath(path, fillPaint)
+
+        // 4. 右側平滑弧形高架下匝道柏油路面
+        path.reset()
+        path.moveTo(w * 0.56f, h)
+        path.cubicTo(w * 0.58f, h * 0.58f, w * 0.66f, h * 0.24f, w, h * 0.20f)
+        path.lineTo(w, h * 0.38f)
+        path.cubicTo(w * 0.78f, h * 0.40f, w * 0.76f, h * 0.64f, w * 0.90f, h)
+        path.close()
+        fillPaint.color = Color.parseColor("#FF2E3A4D")
+        canvas.drawPath(path, fillPaint)
+
+        // 5. 主線中央雙黃分隔線
+        val midBotX = (mainBotL + mainBotR) * 0.50f
+        val midTopX = (mainTopL + mainTopR) * 0.50f
+        strokePaint.color = Color.parseColor("#FFEAB308")
+        strokePaint.strokeWidth = dp(1.5f)
+        strokePaint.pathEffect = null
+        canvas.drawLine(midBotX - dp(3f), h, midTopX - dp(1f), 0f, strokePaint)
+        canvas.drawLine(midBotX + dp(3f), h, midTopX + dp(1f), 0f, strokePaint)
+
+        // 6. 主線車道白虛線
+        strokePaint.color = Color.parseColor("#CCFFFFFF")
+        strokePaint.strokeWidth = dp(1.4f)
+        strokePaint.pathEffect = DashPathEffect(floatArrayOf(dp(8f), dp(7f)), 0f)
+        for (frac in floatArrayOf(0.25f, 0.75f)) {
+            val bx = mainBotL + (mainBotR - mainBotL) * frac
+            val tx = mainTopL + (mainTopR - mainTopL) * frac
+            canvas.drawLine(bx, h, tx, 0f, strokePaint)
+        }
+        // 匝道中央白虛線
+        path.reset()
+        path.moveTo(w * 0.73f, h)
+        path.cubicTo(w * 0.68f, h * 0.62f, w * 0.73f, h * 0.32f, w, h * 0.29f)
+        canvas.drawPath(path, strokePaint)
         strokePaint.pathEffect = null
 
-        // 7. V 型槽化線分流島頭
-        val goreCenterX = if (isLeftExit) w * 0.25f else w * 0.75f
-        val goreY = h * 0.54f
-        fillPaint.color = Color.parseColor("#FFCBD5E1")
+        // 7. V 型槽化線分流島頭 + 橘黃防撞桶
+        val goreTopX = w * 0.62f
+        val goreTopY = h * 0.34f
+        val goreBotL = w * 0.58f
+        val goreBotR = w * 0.65f
+        val goreBotY = h * 0.54f
+        fillPaint.color = Color.parseColor("#FF1E293B")
         path.reset()
-        path.moveTo(goreCenterX, goreY)
-        path.lineTo(goreCenterX - dp(12f), goreY + dp(26f))
-        path.lineTo(goreCenterX + dp(12f), goreY + dp(26f))
+        path.moveTo(goreTopX, goreTopY)
+        path.lineTo(goreBotL, goreBotY)
+        path.lineTo(goreBotR, goreBotY)
         path.close()
         canvas.drawPath(path, fillPaint)
 
-        // 8. 亮黃色粗指引箭頭精準對齊推薦車道中心 (trajectoryStartLaneIndex)，嚴禁偏移或直行卻彎進匝道
-        val startLaneIdx = state.trajectoryStartLaneIndex.coerceIn(0, laneCount - 1)
-        val laneCenterFrac = (startLaneIdx + 0.5f) / laneCount.toFloat()
-        val startX = mainBotLeft + (mainBotRight - mainBotLeft) * laneCenterFrac
-        val topLaneX = mainTopLeft + (mainTopRight - mainTopLeft) * laneCenterFrac
+        strokePaint.color = Color.parseColor("#DDFFFFFF")
+        strokePaint.strokeWidth = dp(1.4f)
+        canvas.drawLine(goreTopX, goreTopY, goreBotL, goreBotY, strokePaint)
+        canvas.drawLine(goreTopX, goreTopY, goreBotR, goreBotY, strokePaint)
+        // 槽化斜紋
+        for (step in 1..4) {
+            val t = step / 5f
+            val y = goreTopY + (goreBotY - goreTopY) * t
+            val lx = goreTopX + (goreBotL - goreTopX) * t
+            val rx = goreTopX + (goreBotR - goreTopX) * t
+            canvas.drawLine(lx, y, rx, y - dp(3f), strokePaint)
+        }
+        // 島頭橘黃防撞桶
+        fillPaint.color = Color.parseColor("#FFF59E0B")
+        rectF.set(goreTopX - dp(3.5f), goreTopY - dp(7f), goreTopX + dp(3.5f), goreTopY + dp(2f))
+        canvas.drawRoundRect(rectF, dp(2f), dp(2f), fillPaint)
 
+        // 8. 3D 立體水泥護欄（主線左側 + 匝道內外雙側護欄）
+        // 主線左側立體護欄
+        path.reset()
+        path.moveTo(mainBotL - dp(14f), h)
+        path.lineTo(mainTopL - dp(5f), 0f)
+        path.lineTo(mainTopL, 0f)
+        path.lineTo(mainBotL, h)
+        path.close()
+        fillPaint.color = Color.parseColor("#FF94A3B8")
+        canvas.drawPath(path, fillPaint)
+        strokePaint.color = Color.parseColor("#FFE2E8F0")
+        strokePaint.strokeWidth = dp(2f)
+        canvas.drawLine(mainBotL, h, mainTopL, 0f, strokePaint)
+        canvas.drawLine(mainBotL - dp(14f), h, mainTopL - dp(5f), 0f, strokePaint)
+
+        // 匝道外側弧形護欄
+        strokePaint.color = Color.parseColor("#FF94A3B8")
+        strokePaint.strokeWidth = dp(7f)
+        path.reset()
+        path.moveTo(w * 0.90f, h)
+        path.cubicTo(w * 0.76f, h * 0.64f, w * 0.78f, h * 0.40f, w, h * 0.38f)
+        canvas.drawPath(path, strokePaint)
+        strokePaint.color = Color.parseColor("#FFE2E8F0")
+        strokePaint.strokeWidth = dp(2f)
+        canvas.drawPath(path, strokePaint)
+
+        // 匝道內側（靠主線）弧形護欄
+        strokePaint.color = Color.parseColor("#FFCBD5E1")
+        strokePaint.strokeWidth = dp(2.4f)
+        path.reset()
+        path.moveTo(goreTopX, goreTopY)
+        path.cubicTo(w * 0.70f, h * 0.24f, w * 0.84f, h * 0.20f, w, h * 0.20f)
+        canvas.drawPath(path, strokePaint)
+        canvas.drawLine(mainTopR, 0f, goreTopX, goreTopY, strokePaint)
+
+        // 9. 亮黃色粗指引箭頭（平滑滑入弧形出口匝道，對標模擬圖）
         if (state.primaryDirection == ManeuverDirection.STRAIGHT || state.primaryDirection == ManeuverDirection.UNKNOWN) {
             drawThickYellowGuidanceArrow(
                 canvas = canvas,
-                x0 = startX,
-                y0 = h * 0.88f,
-                x1 = (startX + topLaneX) * 0.5f,
-                y1 = h * 0.62f,
-                x2 = topLaneX,
-                y2 = horizonY + dp(14f)
+                x0 = w * 0.42f,
+                y0 = h * 0.92f,
+                x1 = w * 0.45f,
+                y1 = h * 0.50f,
+                x2 = w * 0.47f,
+                y2 = h * 0.14f
             )
         } else {
             drawThickYellowGuidanceArrow(
                 canvas = canvas,
-                x0 = startX,
-                y0 = h * 0.88f,
-                x1 = if (isLeftExit) (startX + rampTipX) * 0.52f else (startX + rampTipX) * 0.48f,
-                y1 = h * 0.64f,
-                x2 = rampTipX,
-                y2 = rampTipY + dp(10f)
+                x0 = w * 0.70f,
+                y0 = h * 0.96f,
+                x1 = w * 0.63f,
+                y1 = h * 0.50f,
+                x2 = w * 0.80f,
+                y2 = h * 0.31f
             )
         }
 
-        // 9. 底部高德藍底多車道指示牌
-        drawAmapBlueLaneStrip(canvas, w, h)
+        canvas.restore()
     }
 
     // =========================================================================
