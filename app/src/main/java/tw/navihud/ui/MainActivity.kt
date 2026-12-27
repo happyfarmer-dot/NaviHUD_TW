@@ -779,7 +779,7 @@ class MainActivity : AppCompatActivity() {
 
         val interval = state.intervalZoneStatus
         val alert = state.activeAlert
-        val isRampContext = state.navInstruction.isExitBadge || jv.junctionName.contains("匝道")
+        val isRampContext = state.navInstruction.isExitOrHighway || jv.junctionName.contains("匝道")
         when {
             interval.state == IntervalZoneState.IN_ZONE -> {
                 pod.layoutCameraAlertBanner.visibility = View.VISIBLE
