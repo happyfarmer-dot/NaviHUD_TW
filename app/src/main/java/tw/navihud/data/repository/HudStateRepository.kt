@@ -869,7 +869,7 @@ object HudStateRepository {
             val isTurnOrComplex = navNow.primaryDirection != tw.navihud.data.model.ManeuverDirection.STRAIGHT ||
                 navNow.isExitOrHighway ||
                 _uiState.value.laneAndJunctionGuidance.bridgeAction != tw.navihud.data.model.BridgeComplexAction.NONE
-            val hasValidHeading = speedKmh >= 5.0 || bearing > 0.5f
+            val hasValidHeading = _uiState.value.gpsSpeedKmh >= 5 || bearing > 0.5f
             if (_uiState.value.isGoogleStreetViewEnabled && isTurnOrComplex && hasValidHeading && navDist in 10..220) {
                 // v5.4.1：優先以 OSRM 精準路口節點往回退 22m 作為街景擷取點，確保鏡頭正對真實待轉路口車道
                 val rad = Math.toRadians(bearing.toDouble())
