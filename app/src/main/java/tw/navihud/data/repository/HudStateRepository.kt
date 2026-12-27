@@ -226,7 +226,13 @@ object HudStateRepository {
             }
             refreshJunctionMemoryCache(jctDao.getAllJunctions())
 
-            refreshSignalMemoryCache(db.osmTrafficSignalDao().getAllSignals())
+            val sigDao = db.osmTrafficSignalDao()
+            val sigNameVer = prefs?.getInt("osm_signal_name_ver", 0) ?: 0
+            if (sigNameVer < 2) {
+                sigDao.deleteAll()
+                prefs?.edit()?.putInt("osm_signal_name_ver", 2)?.apply()
+            }
+            refreshSignalMemoryCache(sigDao.getAllSignals())
 
             val cycles = db.trafficLightCycleDao().getAllCycles()
             learnedTrafficLightCycles.clear()
@@ -1291,8 +1297,14 @@ object HudStateRepository {
 
         val matchedSig = latestMatchedOsmSignal
         val signalOrGeoId = matchedSig?.signal?.id ?: currentGeohash.ifBlank { "default" }
+        val cleanedNavRoad = current.navInstruction.roadDestination
+            .takeIf { it.isNotBlank() && !it.contains("等待") }
+            ?.replace(Regex("^(走[左右中]側\\s*\\d*\\s*條?車道)?(向[左右]微?轉|靠[左右]行駛|直行|迴轉|沿著|往|進入|下匝道)+"), "")
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { if (it.endsWith("口")) it else "${it}口" }
         val roadName = matchedSig?.signal?.name?.takeIf { it.isNotBlank() }
-            ?: current.navInstruction.roadDestination.takeIf { it.isNotBlank() && !it.contains("等待") }
+            ?: cleanedNavRoad
             ?: "前方號誌路口"
         val distMeters = matchedSig?.distanceMeters ?: current.navInstruction.distanceMeters
         val osmId = matchedSig?.signal?.id.orEmpty()
@@ -1371,11 +1383,32 @@ object HudStateRepository {
             return learnedState
         }
 
-        // Priority 3: OSM 確認前方 12m~450m 確有真實紅綠燈，但尚未學習/未看到燈色 -> 誠實提示，絕不猜假秒數
+        // Priority 3: OSM 確認前方 12m~450m 確有真實紅綠燈 -> 以同路口 osmSignalId 平滑推算紅/綠燈倒數秒數（標註「推算參考」）
         if (matchedSig != null) {
-            return trafficLightCycleLearner.buildHonestOsmAheadOnlyState(
+            val prevForSameSignal = if (current.trafficLightCountdown.isActive &&
+                current.trafficLightCountdown.osmSignalId == osmId &&
+                current.trafficLightCountdown.remainingSeconds > 0
+            ) {
+                current.trafficLightCountdown
+            } else {
+                tw.navihud.data.model.TrafficLightCountdownState(isActive = false)
+            }
+            val estimated = LaneAndComplexJunctionAnalyzer.evaluateTrafficLightCountdown(
+                combinedText = roadName,
+                screenNodes = listOf(roadName),
+                distanceToJunctionMeters = matchedSig.distanceMeters,
+                currentSpeedKmh = gpsSpeedKmh,
+                previousState = prevForSameSignal,
+                deltaSeconds = 1,
+                forceEstimateForUpcomingJunction = true
+            )
+            return estimated.copy(
+                isActive = true,
                 intersectionName = roadName,
                 distanceToLightMeters = matchedSig.distanceMeters,
+                hasReliableCountdown = estimated.remainingSeconds > 0,
+                sourceType = tw.navihud.data.model.TrafficLightSourceType.OSM_SIGNAL_AHEAD_ONLY,
+                sourceLabel = "推算參考",
                 osmSignalId = osmId
             )
         }

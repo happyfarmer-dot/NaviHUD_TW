@@ -33,19 +33,21 @@ object OsmTrafficSignalClient {
         var conn: HttpURLConnection? = null
         return try {
             val query = """
-                [out:json][timeout:4];
-                node(around:650,$latitude,$longitude)["highway"="traffic_signals"];
-                out body;
+                [out:json][timeout:5];
+                node(around:650,$latitude,$longitude)["highway"="traffic_signals"]->.sigs;
+                way(bn.sigs)["highway"]["name"]->.roads;
+                .sigs out body;
+                .roads out body;
             """.trimIndent()
             val body = "data=" + URLEncoder.encode(query, "UTF-8")
 
             conn = (URL(OVERPASS_ENDPOINT).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 4000
-                readTimeout = 4500
+                connectTimeout = 4500
+                readTimeout = 5500
                 doOutput = true
                 setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-                setRequestProperty("User-Agent", "NaviHUD_TW/3.4 (Android)")
+                setRequestProperty("User-Agent", "NaviHUD_TW/5.4 (Android)")
             }
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
 
@@ -68,19 +70,46 @@ object OsmTrafficSignalClient {
         try {
             val root = JsonParser.parseString(jsonText).asJsonObject
             val elements = root.getAsJsonArray("elements") ?: return emptyList()
+
+            // 先從回傳的 way["highway"]["name"] 建立「節點 ID -> 相交路名集合」反查表
+            val nodeRoadNames = HashMap<Long, LinkedHashSet<String>>()
             for (elem in elements) {
                 val obj = elem.asJsonObject
+                if (obj.get("type")?.asString != "way") continue
+                val wayName = obj.getAsJsonObject("tags")?.get("name")?.asString?.trim().orEmpty()
+                if (wayName.isBlank()) continue
+                val nodesArr = obj.getAsJsonArray("nodes") ?: continue
+                for (n in nodesArr) {
+                    val nid = n.asLong
+                    nodeRoadNames.getOrPut(nid) { LinkedHashSet() }.add(wayName)
+                }
+            }
+
+            for (elem in elements) {
+                val obj = elem.asJsonObject
+                val typeStr = obj.get("type")?.asString
+                if (typeStr != null && typeStr != "node") continue
                 val idNum = obj.get("id")?.asLong ?: continue
                 val lat = obj.get("lat")?.asDouble ?: continue
                 val lon = obj.get("lon")?.asDouble ?: continue
                 val tags = obj.getAsJsonObject("tags")
-                val name = tags?.get("name")?.asString?.trim()
+                val explicitName = tags?.get("name")?.asString?.trim()
                     ?: tags?.get("ref")?.asString?.trim()
                     ?: ""
+                val inferredIntersectionName = if (explicitName.isNotBlank()) {
+                    explicitName
+                } else {
+                    val roads = nodeRoadNames[idNum]?.toList().orEmpty()
+                    when {
+                        roads.size >= 2 -> "${roads[0]}×${roads[1]}口"
+                        roads.size == 1 -> if (roads[0].endsWith("口")) roads[0] else "${roads[0]}口"
+                        else -> ""
+                    }
+                }
                 results.add(
                     OsmTrafficSignalEntity(
                         id = "OSM-SIG-$idNum",
-                        name = name,
+                        name = inferredIntersectionName,
                         latitude = lat,
                         longitude = lon,
                         geohash = GeohashUtil.encode(lat, lon)

@@ -15,4 +15,7 @@ interface OsmTrafficSignalDao {
 
     @Query("SELECT COUNT(*) FROM osm_traffic_signals")
     suspend fun getCount(): Int
+
+    @Query("DELETE FROM osm_traffic_signals")
+    suspend fun deleteAll()
 }

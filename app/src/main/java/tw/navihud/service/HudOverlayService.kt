@@ -714,8 +714,8 @@ class HudOverlayService : Service(), SensorEventListener {
                 tw.navihud.data.model.TrafficLightPhase.YELLOW -> Triple("🟡", "#FFFFCA28", "黃燈")
                 tw.navihud.data.model.TrafficLightPhase.NONE -> Triple("🚦", "#FF38BDF8", "前方號誌")
             }
-            pin.tvMapPinLightTimer.text = if (tl.hasReliableCountdown && tl.remainingSeconds > 0) {
-                "$emoji ${tl.remainingSeconds}s"
+            pin.tvMapPinLightTimer.text = if (tl.remainingSeconds > 0) {
+                "$emoji $phaseLabel ${tl.remainingSeconds}s"
             } else {
                 "$emoji $phaseLabel"
             }

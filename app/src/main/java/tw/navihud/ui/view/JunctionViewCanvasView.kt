@@ -256,14 +256,22 @@ class JunctionViewCanvasView @JvmOverloads constructor(
             else -> Color.parseColor("#FF38BDF8")
         }
 
-        val roadLabel = state.junctionName.ifBlank { tl.intersectionName }.take(10)
-        val distLabel = if (state.distanceMeters > 0) "${state.distanceMeters}m" else "${tl.distanceToLightMeters}m"
-        val caption = "$roadLabel • $distLabel"
+        val roadLabel = tl.intersectionName.ifBlank { state.junctionName }.ifBlank { "前方號誌路口" }.take(14)
+        val distLabel = if (tl.distanceToLightMeters > 0) "${tl.distanceToLightMeters}m" else if (state.distanceMeters > 0) "${state.distanceMeters}m" else ""
+        val caption = if (distLabel.isNotBlank()) "$roadLabel • $distLabel" else roadLabel
+        val shortSource = when {
+            tl.sourceLabel.contains("鏡頭") -> "鏡頭"
+            tl.sourceLabel.contains("學習") || tl.sourceLabel.contains("校準") -> "學習"
+            tl.sourceLabel.contains("推算") -> "推算"
+            else -> tl.sourceLabel.take(4)
+        }
         val timerText = when {
-            tl.hasReliableCountdown && tl.remainingSeconds > 0 -> "${tl.remainingSeconds}s ${tl.sourceLabel.take(6)}"
-            isRed -> "紅燈 ${tl.sourceLabel.take(6)}"
-            isGreen -> "綠燈 ${tl.sourceLabel.take(6)}"
-            isYellow -> "黃燈 ${tl.sourceLabel.take(6)}"
+            tl.remainingSeconds > 0 && isRed -> "紅燈 ${tl.remainingSeconds}s $shortSource".trim()
+            tl.remainingSeconds > 0 && isGreen -> "綠燈 ${tl.remainingSeconds}s $shortSource".trim()
+            tl.remainingSeconds > 0 && isYellow -> "黃燈 ${tl.remainingSeconds}s".trim()
+            isRed -> "紅燈 $shortSource".trim()
+            isGreen -> "綠燈 $shortSource".trim()
+            isYellow -> "黃燈 $shortSource".trim()
             else -> "前方號誌路口"
         }
 
