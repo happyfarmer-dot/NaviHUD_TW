@@ -30,7 +30,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="NaviHUD TW｜高德級導航輔助懸浮窗 v5.3"
+                    android:text="NaviHUD TW｜高德級導航輔助懸浮窗 v5.4"
                     android:textColor="#FF38BDF8"
                     android:textSize="19sp"
                     android:textStyle="bold" />

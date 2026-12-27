@@ -91,12 +91,20 @@ class JunctionViewCanvasView @JvmOverloads constructor(
             tw.navihud.data.model.CrossViewMode.NONE -> {
                 if (isRenderingStreetView && svBitmap != null) {
                     drawRealStreetViewJunction(canvas, w, h, svBitmap)
-                } else if (isHighwayOrRampContext()) {
-                    drawHighwayExit3D(canvas, w, h)
-                } else if (state.templateType == JunctionTemplateType.ROUNDABOUT_TOP_DOWN) {
-                    drawRoundaboutTopDown(canvas, w, h)
                 } else {
-                    drawCrossroadTopDown(canvas, w, h)
+                    when {
+                        state.templateType == JunctionTemplateType.TW_BRIDGE_SIGNBOARD_3D ||
+                            state.templateType == JunctionTemplateType.INNER_OUTER_ELEVATED_SPLIT_3D ->
+                            drawTaiwanBridgeSignboard3D(canvas, w, h)
+                        state.templateType == JunctionTemplateType.ROUNDABOUT_TOP_DOWN ->
+                            drawRoundaboutTopDown(canvas, w, h)
+                        state.templateType == JunctionTemplateType.FIVE_WAY_STAR_TOP_DOWN ->
+                            drawFiveWayStarTopDown(canvas, w, h)
+                        isHighwayOrRampContext() ->
+                            drawHighwayExit3D(canvas, w, h)
+                        else ->
+                            drawCrossroadTopDown(canvas, w, h)
+                    }
                 }
                 drawTopLeftSpeedCircle(canvas)
                 drawDistanceProgressBar(canvas, w, h)
@@ -476,53 +484,50 @@ class JunctionViewCanvasView @JvmOverloads constructor(
     }
 
     // =========================================================================
-    // 模板 C：台灣複雜上橋 / 分岔綠底看板放大圖 (images_26 導航王新生高架風格)
+    // 模板 C：台灣高架／平面分流看板 3D 透視圖（統一深海軍藍車規風格，零遮擋門架看板）
     // =========================================================================
     private fun drawTaiwanBridgeSignboard3D(canvas: Canvas, w: Float, h: Float) {
-        // 1. 頂部綠底高速公路／高架分流看板（對標 images_26）
-        val signH = dp(40f)
+        // 1. 深海軍藍車規底色
+        fillPaint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            Color.parseColor("#FF162235"),
+            Color.parseColor("#FF223047"),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, fillPaint)
         fillPaint.shader = null
-        fillPaint.color = Color.parseColor("#FF2E7D32")
-        canvas.drawRect(0f, 0f, w, signH, fillPaint)
 
-        // 中央白色垂直分隔線
-        strokePaint.color = Color.WHITE
-        strokePaint.strokeWidth = dp(2f)
-        strokePaint.pathEffect = null
-        canvas.drawLine(w * 0.50f, dp(6f), w * 0.50f, signH - dp(6f), strokePaint)
+        val horizonY = h * 0.30f
+        val topRoadLeft = w * 0.28f
+        val topRoadRight = w * 0.72f
+        val botRoadLeft = w * 0.08f
+        val botRoadRight = w * 0.92f
 
-        // 左欄文字與綠色向上箭頭
-        textPaint.color = Color.WHITE
-        textPaint.textSize = dp(13.5f)
-        textPaint.textAlign = Paint.Align.CENTER
-        val leftLabel = state.leftSignText.ifBlank { "平面道路" }
-        val rightLabel = state.rightSignText.ifBlank { state.bridgeLaneLabel.ifBlank { "高架道路" } }
+        // 2. 兩側立體水泥護欄外框
+        path.reset()
+        path.moveTo(botRoadLeft - dp(12f), h)
+        path.lineTo(topRoadLeft - dp(5f), horizonY)
+        path.lineTo(topRoadRight + dp(5f), horizonY)
+        path.lineTo(botRoadRight + dp(12f), h)
+        path.close()
+        fillPaint.color = Color.parseColor("#FF94A3B8")
+        canvas.drawPath(path, fillPaint)
 
-        canvas.drawText("↑", dp(20f), signH * 0.65f, textPaint)
-        canvas.drawText(leftLabel, w * 0.27f, signH * 0.64f, textPaint)
+        // 3. 深藍灰柏油主路面 (#2A323D)
+        path.reset()
+        path.moveTo(botRoadLeft, h)
+        path.lineTo(topRoadLeft, horizonY)
+        path.lineTo(topRoadRight, horizonY)
+        path.lineTo(botRoadRight, h)
+        path.close()
+        fillPaint.color = Color.parseColor("#FF2A323D")
+        canvas.drawPath(path, fillPaint)
 
-        canvas.drawText("↑", w - dp(20f), signH * 0.65f, textPaint)
-        canvas.drawText(rightLabel, w * 0.73f, signH * 0.64f, textPaint)
-
-        // 2. 下方 3D 透視實景柏油多車道
-        val roadTop = signH
-        fillPaint.color = Color.parseColor("#FF1F2937")
-        canvas.drawRect(0f, roadTop, w, h, fillPaint)
-
+        // 4. 繪製多車道透視分隔線與目標車道微光
         val laneCount = state.laneCount.coerceIn(3, 5)
-        val recIdx = state.recommendedLaneIndices.firstOrNull()?.coerceIn(0, laneCount - 1) ?: (laneCount / 2)
+        val recIdx = state.recommendedLaneIndices.firstOrNull()?.coerceIn(0, laneCount - 1)
+            ?: if (state.takeInnerElevated) 0 else (laneCount - 1)
 
-        val horizonY = roadTop + (h - roadTop) * 0.22f
-        val topRoadLeft = w * 0.22f
-        val topRoadRight = w * 0.78f
-        val botRoadLeft = w * 0.04f
-        val botRoadRight = w * 0.96f
-
-        // 上方遠景分隔綠地與高架引道護欄
-        fillPaint.color = Color.parseColor("#FF1B5E20")
-        canvas.drawRect(0f, roadTop, w, horizonY, fillPaint)
-
-        // 繪製每一條 3D 透視車道
         for (i in 0 until laneCount) {
             val f0 = i.toFloat() / laneCount
             val f1 = (i + 1).toFloat() / laneCount
@@ -532,58 +537,92 @@ class JunctionViewCanvasView @JvmOverloads constructor(
             val tR = topRoadLeft + (topRoadRight - topRoadLeft) * f1
 
             val isTarget = state.recommendedLaneIndices.contains(i) || i == recIdx
-            path.reset()
-            path.moveTo(bL, h)
-            path.lineTo(tL, horizonY)
-            path.lineTo(tR, horizonY)
-            path.lineTo(bR, h)
-            path.close()
-
-            fillPaint.color = if (isTarget) {
-                Color.parseColor("#FF00A859") // 亮翡翠綠目標上橋車道 (對標 images_26 新生高架綠道)
-            } else {
-                Color.parseColor("#FF1E242B")
-            }
-            canvas.drawPath(path, fillPaint)
-
-            // 車道白虛線
-            if (i > 0) {
-                strokePaint.color = Color.parseColor("#CCFFFFFF")
-                strokePaint.strokeWidth = dp(1.5f)
-                strokePaint.pathEffect = DashPathEffect(floatArrayOf(dp(10f), dp(6f)), 0f)
-                canvas.drawLine(bL, h, tL, horizonY, strokePaint)
-                strokePaint.pathEffect = null
-            }
-
-            // 車道內文字與箭頭標示
-            val midBotX = (bL + bR) / 2f
-            val midTopX = (tL + tR) / 2f
-            val cx = (midBotX * 0.65f + midTopX * 0.35f)
-            val cy = h * 0.74f
-
             if (isTarget) {
-                val targetLabel = state.bridgeLaneLabel.ifBlank { rightLabel }.take(4)
-                textPaint.color = Color.WHITE
-                textPaint.textSize = dp(12f)
-                textPaint.textAlign = Paint.Align.CENTER
-                // 垂直逐字印出高架/目標路名 (例如：新 / 生 / 高 / 架)
-                for ((charIdx, ch) in targetLabel.withIndex()) {
-                    canvas.drawText(ch.toString(), cx, cy + dp(13f * charIdx - 10f), textPaint)
-                }
-                // 上方繪製橘黃色 3D 立體箭頭
-                drawOrange3dArrowhead(canvas, (midBotX * 0.4f + midTopX * 0.6f), horizonY + dp(24f))
-            } else {
-                val laneDir = state.laneDirections.getOrElse(i) { ManeuverDirection.STRAIGHT }
-                drawMiniPavementArrow(canvas, cx, cy - dp(8f), laneDir, dp(10f))
-                val destText = state.laneDestinations.getOrElse(i) { "" }.take(4)
-                if (destText.isNotBlank()) {
-                    textPaint.color = Color.parseColor("#FFCBD5E1")
-                    textPaint.textSize = dp(9.5f)
-                    textPaint.textAlign = Paint.Align.CENTER
-                    canvas.drawText(destText, cx, cy + dp(18f), textPaint)
+                path.reset()
+                path.moveTo(bL + dp(2f), h)
+                path.lineTo(tL + dp(1f), horizonY)
+                path.lineTo(tR - dp(1f), horizonY)
+                path.lineTo(bR - dp(2f), h)
+                path.close()
+                fillPaint.shader = LinearGradient(
+                    0f, h, 0f, horizonY,
+                    Color.parseColor("#5510B981"),
+                    Color.parseColor("#2238BDF8"),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawPath(path, fillPaint)
+                fillPaint.shader = null
+            }
+
+            if (i > 0) {
+                val isSplitDivider = (i == laneCount / 2)
+                if (isSplitDivider) {
+                    // 高架／平面分流雙實線
+                    strokePaint.color = Color.parseColor("#FFEAB308")
+                    strokePaint.strokeWidth = dp(1.6f)
+                    strokePaint.pathEffect = null
+                    canvas.drawLine(bL - dp(2f), h, tL - dp(1f), horizonY, strokePaint)
+                    canvas.drawLine(bL + dp(2f), h, tL + dp(1f), horizonY, strokePaint)
+                } else {
+                    strokePaint.color = Color.parseColor("#CCFFFFFF")
+                    strokePaint.strokeWidth = dp(1.4f)
+                    strokePaint.pathEffect = DashPathEffect(floatArrayOf(dp(8f), dp(7f)), 0f)
+                    canvas.drawLine(bL, h, tL, horizonY, strokePaint)
+                    strokePaint.pathEffect = null
                 }
             }
         }
+
+        // 左右白邊線
+        strokePaint.color = Color.parseColor("#FFE2E8F0")
+        strokePaint.strokeWidth = dp(2f)
+        strokePaint.pathEffect = null
+        canvas.drawLine(botRoadLeft, h, topRoadLeft, horizonY, strokePaint)
+        canvas.drawLine(botRoadRight, h, topRoadRight, horizonY, strokePaint)
+
+        // 5. 門架式雙欄分流看板（精準內縮於左上車速圓環與右上標籤之間，絕不重疊）
+        val signLeft = dp(74f)
+        val signRight = (w - dp(98f)).coerceAtLeast(signLeft + dp(120f))
+        val signTop = dp(10f)
+        val signBottom = dp(46f)
+        val signMidX = (signLeft + signRight) * 0.5f
+
+        // 門架支柱陰影線
+        strokePaint.color = Color.parseColor("#FF64748B")
+        strokePaint.strokeWidth = dp(2f)
+        canvas.drawLine(signLeft + dp(14f), signBottom, signLeft + dp(14f), horizonY + dp(8f), strokePaint)
+        canvas.drawLine(signRight - dp(14f), signBottom, signRight - dp(14f), horizonY + dp(8f), strokePaint)
+
+        // 深綠車規高速公路看板卡片
+        rectF.set(signLeft, signTop, signRight, signBottom)
+        fillPaint.color = Color.parseColor("#FF14532D")
+        canvas.drawRoundRect(rectF, dp(8f), dp(8f), fillPaint)
+        strokePaint.color = Color.parseColor("#CCFFFFFF")
+        strokePaint.strokeWidth = dp(1.4f)
+        canvas.drawRoundRect(rectF, dp(8f), dp(8f), strokePaint)
+        canvas.drawLine(signMidX, signTop + dp(5f), signMidX, signBottom - dp(5f), strokePaint)
+
+        val leftLabel = state.leftSignText.ifBlank { "平面道路" }.take(6)
+        val rightLabel = state.rightSignText.ifBlank { state.bridgeLaneLabel.ifBlank { "高架道路" } }.take(6)
+        textPaint.color = Color.WHITE
+        textPaint.textSize = dp(10.5f)
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("↑ $leftLabel", (signLeft + signMidX) * 0.5f, signTop + dp(22f), textPaint)
+        canvas.drawText("$rightLabel ↑", (signMidX + signRight) * 0.5f, signTop + dp(22f), textPaint)
+
+        // 6. 統一琥珀黃發光 3D 貼地箭頭（從推薦車道指向目標分流方向）
+        val sf = (recIdx + 0.5f) / laneCount.toFloat()
+        val startX = botRoadLeft + (botRoadRight - botRoadLeft) * sf
+        val endX = topRoadLeft + (topRoadRight - topRoadLeft) * sf
+        drawThickYellowGuidanceArrow(
+            canvas = canvas,
+            x0 = startX,
+            y0 = h * 0.90f,
+            x1 = (startX + endX) * 0.5f,
+            y1 = h * 0.62f,
+            x2 = endX,
+            y2 = horizonY + dp(16f)
+        )
     }
 
     // =========================================================================
@@ -727,23 +766,28 @@ class JunctionViewCanvasView @JvmOverloads constructor(
     }
 
     // =========================================================================
-    // 模板 D：圓環多出口俯視實景圖（支援第 1~5 出口動態逆時針繞環軌跡）
+    // 模板 D：深色車規 3D 圓環多出口實景圖（支援第 1~5 出口逆時針繞環發光軌跡）
     // =========================================================================
     private fun drawRoundaboutTopDown(canvas: Canvas, w: Float, h: Float) {
-        fillPaint.shader = null
-        fillPaint.color = Color.parseColor("#FFE2E8F0")
+        fillPaint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            Color.parseColor("#FF162235"),
+            Color.parseColor("#FF223047"),
+            Shader.TileMode.CLAMP
+        )
         canvas.drawRect(0f, 0f, w, h, fillPaint)
+        fillPaint.shader = null
 
         val cx = w * 0.50f
-        val cy = h * 0.44f
+        val cy = h * 0.48f
         val outerR = minOf(w, h) * 0.34f
-        val innerR = outerR * 0.46f
+        val innerR = outerR * 0.48f
         val armWidth = dp(28f)
-
-        // 1. 繪製 5 條放射狀進出道路（6點鐘進場 + 3/1-2/12/10-11/9 點鐘出口）
         val armAnglesDeg = floatArrayOf(90f, 15f, -45f, -90f, -150f, 180f)
-        strokePaint.color = Color.parseColor("#FF2D333B")
-        strokePaint.strokeWidth = armWidth
+
+        // 1. 外層水泥護緣白邊
+        strokePaint.color = Color.parseColor("#FF94A3B8")
+        strokePaint.strokeWidth = armWidth + dp(4.5f)
         strokePaint.strokeCap = Paint.Cap.BUTT
         strokePaint.pathEffect = null
         for (deg in armAnglesDeg) {
@@ -752,45 +796,51 @@ class JunctionViewCanvasView @JvmOverloads constructor(
             val ey = cy + (maxOf(w, h) * 0.65f) * kotlin.math.sin(rad).toFloat()
             canvas.drawLine(cx, cy, ex, ey, strokePaint)
         }
+        fillPaint.color = Color.parseColor("#FF94A3B8")
+        canvas.drawCircle(cx, cy, outerR + dp(2.5f), fillPaint)
 
-        // 2. 圓環主環道柏油 + 外白框線
-        fillPaint.color = Color.parseColor("#FF2D333B")
+        // 2. 深藍灰柏油放射臂與主環道 (#2A323D)
+        strokePaint.color = Color.parseColor("#FF2A323D")
+        strokePaint.strokeWidth = armWidth
+        for (deg in armAnglesDeg) {
+            val rad = Math.toRadians(deg.toDouble())
+            val ex = cx + (maxOf(w, h) * 0.65f) * kotlin.math.cos(rad).toFloat()
+            val ey = cy + (maxOf(w, h) * 0.65f) * kotlin.math.sin(rad).toFloat()
+            canvas.drawLine(cx, cy, ex, ey, strokePaint)
+        }
+        fillPaint.color = Color.parseColor("#FF2A323D")
         canvas.drawCircle(cx, cy, outerR, fillPaint)
-        strokePaint.color = Color.WHITE
-        strokePaint.strokeWidth = dp(2f)
-        canvas.drawCircle(cx, cy, outerR, strokePaint)
 
-        // 3. 環內虛線分隔雙車道
-        strokePaint.color = Color.parseColor("#AAFFFFFF")
+        // 3. 環內柔和白虛線分隔雙車道
+        strokePaint.color = Color.parseColor("#BBFFFFFF")
         strokePaint.strokeWidth = dp(1.4f)
         strokePaint.pathEffect = DashPathEffect(floatArrayOf(dp(7f), dp(6f)), 0f)
         canvas.drawCircle(cx, cy, (outerR + innerR) * 0.5f, strokePaint)
         strokePaint.pathEffect = null
 
-        // 4. 中央綠化圓環安全島
-        fillPaint.color = Color.parseColor("#FF15803D")
+        // 4. 立體深石板中央安全島（帶護緣邊框）
+        fillPaint.color = Color.parseColor("#FF1E293B")
         canvas.drawCircle(cx, cy, innerR, fillPaint)
         strokePaint.color = Color.parseColor("#FFCBD5E1")
         strokePaint.strokeWidth = dp(2.2f)
         canvas.drawCircle(cx, cy, innerR, strokePaint)
 
-        // 5. 亮黃色粗箭頭：依目標出口序號 (1..5) 逆時針繞環並駛入對應出口臂
+        // 5. 琥珀黃發光 3D 逆時針繞環箭頭
         val exitNum = state.roundaboutExitNumber.coerceIn(1, 5)
         val exitAngleDeg = when (exitNum) {
-            1 -> 15f      // 第 1 出口（右轉）
-            2 -> -45f     // 第 2 出口（右前）
-            3 -> -90f     // 第 3 出口（直行）
-            4 -> -150f    // 第 4 出口（左前）
-            else -> 180f  // 第 5 出口（左轉/迴轉）
+            1 -> 15f
+            2 -> -45f
+            3 -> -90f
+            4 -> -150f
+            else -> 180f
         }
         val trackR = (outerR + innerR) * 0.52f
-        val entryX = cx + dp(5f)
-        val entryY = h * 0.84f
+        val entryX = cx + dp(4f)
+        val entryY = h * 0.90f
         val exitRad = Math.toRadians(exitAngleDeg.toDouble())
-        val exitEndX = cx + (outerR + dp(30f)) * kotlin.math.cos(exitRad).toFloat()
-        val exitEndY = cy + (outerR + dp(30f)) * kotlin.math.sin(exitRad).toFloat()
+        val exitEndX = cx + (outerR + dp(28f)) * kotlin.math.cos(exitRad).toFloat()
+        val exitEndY = cy + (outerR + dp(28f)) * kotlin.math.sin(exitRad).toFloat()
 
-        // 繪製逆時針弧線軌跡
         val sweepDeg = when (exitNum) {
             1 -> -75f
             2 -> -135f
@@ -805,39 +855,58 @@ class JunctionViewCanvasView @JvmOverloads constructor(
         path.arcTo(rectF, 90f, sweepDeg, false)
         path.lineTo(exitEndX, exitEndY)
 
-        strokePaint.color = Color.BLACK
-        strokePaint.strokeWidth = dp(11f)
+        strokePaint.color = Color.parseColor("#44F59E0B")
+        strokePaint.strokeWidth = dp(16f)
         strokePaint.strokeCap = Paint.Cap.ROUND
         strokePaint.strokeJoin = Paint.Join.ROUND
         canvas.drawPath(path, strokePaint)
 
-        strokePaint.color = Color.parseColor("#FFFACC15")
-        strokePaint.strokeWidth = dp(7.5f)
+        strokePaint.color = Color.parseColor("#FF0F172A")
+        strokePaint.strokeWidth = dp(11.5f)
         canvas.drawPath(path, strokePaint)
 
-        // 圓環中央顯示「第 N 出口」高辨識標章
+        strokePaint.color = Color.parseColor("#FFFACC15")
+        strokePaint.strokeWidth = dp(7.8f)
+        canvas.drawPath(path, strokePaint)
+
+        canvas.save()
+        canvas.translate(exitEndX, exitEndY)
+        canvas.rotate(exitAngleDeg)
+        path.reset()
+        path.moveTo(dp(11f), 0f)
+        path.lineTo(-dp(6f), -dp(9f))
+        path.lineTo(-dp(6f), dp(9f))
+        path.close()
+        fillPaint.color = Color.parseColor("#FFFACC15")
+        canvas.drawPath(path, fillPaint)
+        strokePaint.color = Color.parseColor("#FF0F172A")
+        strokePaint.strokeWidth = dp(1.8f)
+        canvas.drawPath(path, strokePaint)
+        canvas.restore()
+
         textPaint.color = Color.WHITE
-        textPaint.textSize = dp(11.5f)
+        textPaint.textSize = dp(11f)
         textPaint.textAlign = Paint.Align.CENTER
         canvas.drawText("第${exitNum}出口", cx, cy + dp(4f), textPaint)
-
-        // 底部藍底車道條
-        drawAmapBlueLaneStrip(canvas, w, h)
     }
 
     // =========================================================================
-    // 模板 E：五岔／多岔星狀複雜路口實景圖（9 / 10-11 / 12 / 1-2 / 3 點鐘方向）
+    // 模板 E：深色車規 3D 五岔／多岔星狀複雜路口（9 / 10-11 / 12 / 1-2 / 3 點鐘方向）
     // =========================================================================
     private fun drawFiveWayStarTopDown(canvas: Canvas, w: Float, h: Float) {
-        fillPaint.shader = null
-        fillPaint.color = Color.parseColor("#FFE2E8F0")
+        fillPaint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            Color.parseColor("#FF162235"),
+            Color.parseColor("#FF223047"),
+            Shader.TileMode.CLAMP
+        )
         canvas.drawRect(0f, 0f, w, h, fillPaint)
+        fillPaint.shader = null
 
         val cx = w * 0.50f
-        val cy = h * 0.52f
+        val cy = h * 0.54f
         val armW = dp(30f)
 
-        // 進場道路（6 點鐘） + 五條放射岔路（9, 10:30, 12, 1:30, 3 點鐘）
         val armSpecs = listOf(
             9 to 180f,
             10 to -142f,
@@ -846,24 +915,41 @@ class JunctionViewCanvasView @JvmOverloads constructor(
             3 to 0f
         )
 
-        strokePaint.color = Color.parseColor("#FF2D333B")
-        strokePaint.strokeWidth = armW
+        // 1. 水泥護緣外框
+        strokePaint.color = Color.parseColor("#FF94A3B8")
+        strokePaint.strokeWidth = armW + dp(4.5f)
         strokePaint.strokeCap = Paint.Cap.BUTT
         strokePaint.pathEffect = null
-        // 進場道
         canvas.drawLine(cx, h, cx, cy, strokePaint)
-        // 五條出口臂
         for ((_, deg) in armSpecs) {
             val rad = Math.toRadians(deg.toDouble())
             val ex = cx + maxOf(w, h) * 0.62f * kotlin.math.cos(rad).toFloat()
             val ey = cy + maxOf(w, h) * 0.62f * kotlin.math.sin(rad).toFloat()
             canvas.drawLine(cx, cy, ex, ey, strokePaint)
         }
-        // 中央路口圓盤銜接
-        fillPaint.color = Color.parseColor("#FF2D333B")
-        canvas.drawCircle(cx, cy, armW * 0.68f, fillPaint)
+        fillPaint.color = Color.parseColor("#FF94A3B8")
+        canvas.drawCircle(cx, cy, armW * 0.72f + dp(2f), fillPaint)
 
-        // 目標鐘點方向對應角度
+        // 2. 深藍灰柏油路面 (#2A323D)
+        strokePaint.color = Color.parseColor("#FF2A323D")
+        strokePaint.strokeWidth = armW
+        canvas.drawLine(cx, h, cx, cy, strokePaint)
+        for ((_, deg) in armSpecs) {
+            val rad = Math.toRadians(deg.toDouble())
+            val ex = cx + maxOf(w, h) * 0.62f * kotlin.math.cos(rad).toFloat()
+            val ey = cy + maxOf(w, h) * 0.62f * kotlin.math.sin(rad).toFloat()
+            canvas.drawLine(cx, cy, ex, ey, strokePaint)
+        }
+        fillPaint.color = Color.parseColor("#FF2A323D")
+        canvas.drawCircle(cx, cy, armW * 0.70f, fillPaint)
+
+        // 3. 進場雙黃中線
+        strokePaint.color = Color.parseColor("#FFEAB308")
+        strokePaint.strokeWidth = dp(1.4f)
+        canvas.drawLine(cx - dp(2f), h, cx - dp(2f), cy + armW * 0.65f, strokePaint)
+        canvas.drawLine(cx + dp(2f), h, cx + dp(2f), cy + armW * 0.65f, strokePaint)
+
+        // 4. 目標鐘點方向對應角度 + 發光琥珀黃 3D 貼地箭頭
         val targetClock = state.targetClockHour
         val targetDeg = when (targetClock) {
             9 -> 180f
@@ -873,31 +959,18 @@ class JunctionViewCanvasView @JvmOverloads constructor(
             else -> -90f
         }
         val tRad = Math.toRadians(targetDeg.toDouble())
-        val endX = cx + (minOf(w, h) * 0.44f) * kotlin.math.cos(tRad).toFloat()
-        val endY = cy + (minOf(w, h) * 0.44f) * kotlin.math.sin(tRad).toFloat()
+        val endX = cx + (minOf(w, h) * 0.42f) * kotlin.math.cos(tRad).toFloat()
+        val endY = cy + (minOf(w, h) * 0.42f) * kotlin.math.sin(tRad).toFloat()
 
         drawThickYellowGuidanceArrow(
             canvas = canvas,
             x0 = cx,
-            y0 = h * 0.84f,
+            y0 = h * 0.90f,
             x1 = cx,
             y1 = cy,
             x2 = endX,
             y2 = endY
         )
-
-        // 左上角鐘點方向指示膠囊
-        val clockLabel = "🧭 五岔路口・${targetClock}點鐘方向"
-        textPaint.textSize = dp(10f)
-        textPaint.textAlign = Paint.Align.LEFT
-        val bw = textPaint.measureText(clockLabel) + dp(14f)
-        rectF.set(dp(8f), dp(8f), dp(8f) + bw, dp(27f))
-        fillPaint.color = Color.parseColor("#DD0D1526")
-        canvas.drawRoundRect(rectF, dp(9f), dp(9f), fillPaint)
-        textPaint.color = Color.parseColor("#FFFACC15")
-        canvas.drawText(clockLabel, dp(15f), dp(21f), textPaint)
-
-        drawAmapBlueLaneStrip(canvas, w, h)
     }
 
     // =========================================================================

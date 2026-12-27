@@ -89,6 +89,8 @@ class AmapVoiceEngine(context: Context) : TextToSpeech.OnInitListener {
 
     private val announcedCameraIds = ConcurrentHashMap.newKeySet<String>()
     private var lastActiveCameraId: String? = null
+    private var lastActiveCameraDistanceM: Double = Double.MAX_VALUE
+    private var lastPassedChimeMs: Long = 0L
     private var overspeedAlertedThisEpisode: Boolean = false
 
     /**
@@ -150,12 +152,30 @@ class AmapVoiceEngine(context: Context) : TextToSpeech.OnInitListener {
             }
         }
 
-        // 2. Priority 1：前方測速照相 / 科技執法（v5.0.0: 改用 45 秒 TTL 冷卻，避免 GPS 1 秒抖動重複播報）
+        // 2. Priority 1：前方測速照相 / 科技執法（v5.0.0: 45 秒 TTL 冷卻；v5.4.0: 過點清脆「叮咚」解除音）
         val alert = state.activeAlert
+        val prevCamId = lastActiveCameraId
+        if (shouldPlayPassedChime(
+                previousCameraId = prevCamId,
+                currentCameraId = alert?.cameraId,
+                previousDistanceMeters = lastActiveCameraDistanceM,
+                wasAnnounced = prevCamId != null && announcedCameraIds.contains(prevCamId),
+                gpsSpeedKmh = state.gpsSpeedKmh,
+                alertMode = alertMode,
+                nowMs = now,
+                lastPassedChimeMs = lastPassedChimeMs
+            )
+        ) {
+            lastPassedChimeMs = now
+            playDingDong()
+        }
+
         if (alert == null) {
             lastActiveCameraId = null
+            lastActiveCameraDistanceM = Double.MAX_VALUE
         } else {
             lastActiveCameraId = alert.cameraId
+            lastActiveCameraDistanceM = alert.distanceMeters
             val camTtlKey = "CAM_TTL_${alert.cameraId}"
             val lastCamAnnouncedMs = cooldownMap[camTtlKey] ?: 0L
             val recentlyAnnounced = (now - lastCamAnnouncedMs) < 45_000L
@@ -198,6 +218,31 @@ class AmapVoiceEngine(context: Context) : TextToSpeech.OnInitListener {
     enum class TurnVoiceStage { NONE, PRE, LANE, EXEC }
 
     companion object {
+        /**
+         * 判斷是否應播放「通過測速／科技執法點」的清脆叮咚解除音：
+         * - 必須原本正在追蹤某點位，且目前已離開該點位（null 或切換至下一個點位）
+         * - 靜音模式下不響；車速須 >= 5 km/h 避免靜止 GPS 漂移誤響
+         * - 最後一次偵測距離 <= 120m 或該點位曾播報過，且距上次解除音 >= 5 秒
+         */
+        fun shouldPlayPassedChime(
+            previousCameraId: String?,
+            currentCameraId: String?,
+            previousDistanceMeters: Double,
+            wasAnnounced: Boolean,
+            gpsSpeedKmh: Int,
+            alertMode: tw.navihud.data.model.CameraAlertMode,
+            nowMs: Long,
+            lastPassedChimeMs: Long
+        ): Boolean {
+            if (previousCameraId.isNullOrBlank()) return false
+            if (previousCameraId == currentCameraId) return false
+            if (alertMode == tw.navihud.data.model.CameraAlertMode.SILENT) return false
+            if (gpsSpeedKmh < 5) return false
+            if (!wasAnnounced && previousDistanceMeters > 120.0) return false
+            if (nowMs - lastPassedChimeMs < 5_000L) return false
+            return true
+        }
+
         /** 高德式四段鎖定播報：遠距預告 / 車道準備 / 執行（叮咚＋短指令）。 */
         fun decideTurnVoiceStage(distanceMeters: Int, isHighway: Boolean): TurnVoiceStage = if (isHighway) {
             when (distanceMeters) {

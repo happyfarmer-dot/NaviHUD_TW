@@ -202,6 +202,21 @@ object HudStateRepository {
             }
             refreshMemoryCacheFromDao(camDao.getAllCameras())
 
+            // v5.4.0：距離上次政府最新測速圖資同步超過 7 天時，背景靜默更新（保留 1,868 筆科技執法合併）
+            val nowMs = System.currentTimeMillis()
+            val lastCloudSyncMs = prefs?.getLong("last_camera_cloud_sync_ms", 0L) ?: 0L
+            val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
+            if (nowMs - lastCloudSyncMs >= sevenDaysMs) {
+                repoScope.launch {
+                    runCatching {
+                        val syncedCount = syncGovOpenDataCameras(appContext)
+                        if (syncedCount > 0) {
+                            prefs?.edit()?.putLong("last_camera_cloud_sync_ms", System.currentTimeMillis())?.apply()
+                        }
+                    }
+                }
+            }
+
             val jctDao = db.osmJunctionDao()
             if (jctDao.getCount() == 0) {
                 val builtInJunctions = OsmJunctionClient.loadBuiltInJunctionsFromAssets(appContext)

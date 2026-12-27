@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    獨立於路口放大圖正下方的「科技執法／測速橫幅」與「單一主車速圓環」
-    - 當路口放大圖展開時：車速圓環由路口視窗左上角單一呈現，此處僅顯示獨立深紅橫幅卡片，絕不遮擋道路與箭頭
-    - 當路口放大圖收合時：此處於左側顯示單一車速圓環，下方視情況顯示深紅執法橫幅
+    獨立於路口放大圖正下方的「單一主車速圓環」與「科技執法／測速深紅橫幅」
+    - 巡航模式（無導航卡）：左上角顯示單一 60dp 圓形車速（避開右上角控制膠囊），有照相點時正下方展開深紅執法橫幅
+    - 導航模式（放大圖展開）：隱藏此處圓形車速（由放大圖左上角單一呈現），深紅執法橫幅緊貼於放大圖正下方
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -10,6 +10,39 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical">
+
+    <!-- 單一主車速圓環（僅在巡航模式或路口放大圖未展開時顯示，確保全畫面最多只有 1 個車速讀數） -->
+    <LinearLayout
+        android:id="@+id/layoutCompactSpeedCircle"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
+        android:layout_marginBottom="6dp"
+        android:background="@drawable/bg_amap_speed_pod_normal"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:visibility="visible">
+
+        <TextView
+            android:id="@+id/tvPodGpsSpeed"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:text="0"
+            android:textColor="#FFFFFFFF"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvPodSpeedSub"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="km/h"
+            android:textColor="#FF94A3B8"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
     <!-- 獨立深紅科技執法 / 區間測速 / 固定測速橫幅（對齊 navihud_fixed_mockup） -->
     <LinearLayout
@@ -68,39 +101,6 @@
             app:autoSizeMinTextSize="10.5sp"
             app:autoSizeStepGranularity="0.5sp"
             app:autoSizeTextType="uniform" />
-    </LinearLayout>
-
-    <!-- 單一主車速圓環（僅在路口放大圖未展開時顯示，確保全畫面最多只有 1 個車速讀數） -->
-    <LinearLayout
-        android:id="@+id/layoutCompactSpeedCircle"
-        android:layout_width="60dp"
-        android:layout_height="60dp"
-        android:layout_marginTop="6dp"
-        android:background="@drawable/bg_amap_speed_pod_normal"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:visibility="visible">
-
-        <TextView
-            android:id="@+id/tvPodGpsSpeed"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:includeFontPadding="false"
-            android:text="0"
-            android:textColor="#FFFFFFFF"
-            android:textSize="22sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvPodSpeedSub"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:text="km/h"
-            android:textColor="#FF94A3B8"
-            android:textSize="9.5sp"
-            android:textStyle="bold" />
     </LinearLayout>
 
     <!-- 長隧道 GPS 斷訊超過 5 秒提示 -->

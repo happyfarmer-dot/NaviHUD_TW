@@ -586,7 +586,10 @@ class HudOverlayService : Service(), SensorEventListener {
             }
         }
 
-        // 2. 處理收合狀態
+        // 2. 處理收合狀態與 v5.4.0 智慧巡航／導航雙模式
+        val isNavigatingMode = state.isMapsActivelyNavigating ||
+                state.navInstruction.distanceMeters > 0 ||
+                state.junctionViewState.isVisible
         if (state.isCollapsed) {
             mainBinding.root.visibility = View.GONE
             jvBinding.root.visibility = View.GONE
@@ -595,7 +598,7 @@ class HudOverlayService : Service(), SensorEventListener {
             control.btnToggleCollapse.text = "展開"
             return
         } else {
-            mainBinding.root.visibility = View.VISIBLE
+            mainBinding.root.visibility = if (isNavigatingMode) View.VISIBLE else View.GONE
             podBinding.root.visibility = View.VISIBLE
             control.btnToggleCollapse.text = "收合"
         }
@@ -619,12 +622,14 @@ class HudOverlayService : Service(), SensorEventListener {
             control.btnToggleMirrorHud.setTextColor(Color.WHITE)
         }
 
-        // 4. 渲染頂部主導航卡片
-        renderTopTurnCard(mainBinding, state)
+        // 4. 渲染頂部主導航卡片（僅導航模式渲染）
+        if (isNavigatingMode) {
+            renderTopTurnCard(mainBinding, state)
+        }
 
-        // 5. 條件式渲染「路口放大視窗 (Junction View)」(支援 5 模式與真實 OSRM/OSM 幾何)
+        // 5. 條件式渲染「路口放大視窗 (Junction View)」(僅導航模式展開)
         val jv = state.junctionViewState
-        val isJvShowing = jv.isVisible && state.isJunctionViewEnabled && state.crossViewMode != tw.navihud.data.model.CrossViewMode.NONE
+        val isJvShowing = isNavigatingMode && jv.isVisible && state.isJunctionViewEnabled && state.crossViewMode != tw.navihud.data.model.CrossViewMode.NONE
         if (isJvShowing) {
             jvBinding.root.visibility = View.VISIBLE
             jvBinding.junctionViewCanvas.updateState(
@@ -637,13 +642,13 @@ class HudOverlayService : Service(), SensorEventListener {
             jvBinding.root.visibility = View.GONE
         }
 
-        // 動態閃避：放大圖展開時將時速圓球自動移至放大圖左下角正下方，徹底杜絕遮擋文字！
+        // 動態位置對齊：巡航模式靠頂部 Safe Area；導航模式依序位於放大圖或主卡片正下方，徹底杜絕重疊！
         if (mParams != null && jParams != null && pParams != null && podBinding.root.isAttachedToWindow) {
             val cardH = if (mainBinding.root.height > 0) mainBinding.root.height else dpToPx(110)
-            val desiredPodY = if (isJvShowing) {
-                jParams.y + jParams.height + dpToPx(8)
-            } else {
-                mParams.y + cardH + dpToPx(12)
+            val desiredPodY = when {
+                !isNavigatingMode -> mParams.y
+                isJvShowing -> jParams.y + jParams.height + dpToPx(8)
+                else -> mParams.y + cardH + dpToPx(8)
             }
             if (abs(pParams.y - desiredPodY) > 2) {
                 pParams.y = desiredPodY
@@ -651,7 +656,7 @@ class HudOverlayService : Service(), SensorEventListener {
             }
         }
 
-        // 6. 渲染路口放大圖正下方的獨立深紅科技執法橫幅（無放大圖時才顯示單一主車速圓環）
+        // 6. 渲染路口放大圖正下方的獨立深紅科技執法橫幅（巡航或無放大圖時顯示單一主車速圓環）
         renderSpeedAndCameraPod(podBinding, state, isJvShowing)
 
         // 7. 渲染道路導航線前方半透明懸浮紅綠燈定位標記 (若路口放大圖已展開則隱藏此標記避免重複)
