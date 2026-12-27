@@ -61,7 +61,7 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- 右側距離與路名排版 (預留右側 82dp 給右上角折疊後之 [✥][⚙] 微型控制膠囊，絕不遮字) -->
+        <!-- 右側距離與路名排版 (僅第一行預留右側 82dp 給右上角 [✥][⚙] 控制膠囊，路名獨享完整寬度不截斷) -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -69,8 +69,7 @@
             android:layout_weight="1"
             android:gravity="center_vertical"
             android:minHeight="64dp"
-            android:orientation="vertical"
-            android:paddingEnd="82dp">
+            android:orientation="vertical">
 
             <!-- State A 第一行：超大粗體白字距離數值 (38sp) + 單位 (20sp) + 次要預告膠囊 -->
             <LinearLayout
@@ -78,7 +77,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="bottom"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingEnd="82dp">
 
                 <TextView
                     android:id="@+id/tvDistanceNumber"

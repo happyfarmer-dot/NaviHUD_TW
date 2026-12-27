@@ -1429,43 +1429,15 @@ class JunctionViewCanvasView @JvmOverloads constructor(
             canvas.drawRect(0f, 0f, w, h, fillPaint)
             fillPaint.shader = null
         } else {
-            // 3D 沉浸模式：藍天漸層 + 遠景草地/街廓 + 3D 擠出立體建築物
+            // 車規級深海軍藍 3D 透視背景（高對比、夜間不刺眼，移除雜亂草地與灰色方塊）
             fillPaint.shader = LinearGradient(
-                0f, 0f, 0f, horizonY,
-                Color.parseColor("#FF0284C7"),
-                Color.parseColor("#FFBAE6FD"),
+                0f, 0f, 0f, h,
+                Color.parseColor("#FF0B1220"),
+                Color.parseColor("#FF1E293B"),
                 Shader.TileMode.CLAMP
             )
-            canvas.drawRect(0f, 0f, w, horizonY, fillPaint)
+            canvas.drawRect(0f, 0f, w, h, fillPaint)
             fillPaint.shader = null
-
-            // 地平線兩側城市綠化與路面周邊
-            fillPaint.color = Color.parseColor("#FFCBD5E1")
-            canvas.drawRect(0f, horizonY, w, h, fillPaint)
-
-            // 左側與右側 3D 建築擠出方塊（低干擾低對比）
-            draw3dExtrudedBuilding(canvas, w * 0.03f, horizonY - dp(26f), dp(34f), dp(32f))
-            draw3dExtrudedBuilding(canvas, w * 0.14f, horizonY - dp(18f), dp(26f), dp(24f))
-            draw3dExtrudedBuilding(canvas, w * 0.78f, horizonY - dp(30f), dp(36f), dp(36f))
-            draw3dExtrudedBuilding(canvas, w * 0.67f, horizonY - dp(16f), dp(24f), dp(22f))
-
-            // 路側綠帶與立交橋欄陰影
-            path.reset()
-            path.moveTo(0f, h)
-            path.lineTo(w * 0.32f, horizonY)
-            path.lineTo(w * 0.36f, horizonY)
-            path.lineTo(w * 0.08f, h)
-            path.close()
-            fillPaint.color = Color.parseColor("#FF16A34A")
-            canvas.drawPath(path, fillPaint)
-
-            path.reset()
-            path.moveTo(w, h)
-            path.lineTo(w * 0.68f, horizonY)
-            path.lineTo(w * 0.64f, horizonY)
-            path.lineTo(w * 0.92f, h)
-            path.close()
-            canvas.drawPath(path, fillPaint)
         }
 
         // 60° 俯衝透視主幹道柏油梯形
@@ -1589,36 +1561,6 @@ class JunctionViewCanvasView @JvmOverloads constructor(
         }
         val endY = if (isRightExit || isLeftExit) horizonY + dp(26f) else horizonY + dp(12f)
         drawThickYellowGuidanceArrow(canvas, startX, h * 0.84f, midX, h * 0.52f, endX, endY)
-
-        // 左上角 3D 模式標籤（無車道標線時誠實標註）
-        val modeTag = when {
-            !hasLanes -> "無車道標線・依路型導引"
-            state.isMinimal3dMode -> "3D極簡模式 • 60°"
-            else -> "3D車道級沉浸 • 60°"
-        }
-        textPaint.textSize = dp(10f)
-        textPaint.textAlign = Paint.Align.LEFT
-        val tagW = textPaint.measureText(modeTag) + dp(16f)
-        rectF.set(dp(8f), dp(8f), dp(8f) + tagW, dp(27f))
-        fillPaint.color = Color.parseColor("#DD0D1526")
-        canvas.drawRoundRect(rectF, dp(9f), dp(9f), fillPaint)
-        textPaint.color = Color.parseColor("#FF34D399")
-        canvas.drawText(modeTag, dp(16f), dp(21f), textPaint)
-
-        // 左下角速限圓標
-        if (state.speedLimitKmh > 0) {
-            val limCx = dp(28f)
-            val limCy = h - dp(32f)
-            fillPaint.color = Color.WHITE
-            canvas.drawCircle(limCx, limCy, dp(17f), fillPaint)
-            strokePaint.color = Color.parseColor("#FFDC2626")
-            strokePaint.strokeWidth = dp(3.5f)
-            canvas.drawCircle(limCx, limCy, dp(17f), strokePaint)
-            textPaint.color = Color.parseColor("#FF0F172A")
-            textPaint.textSize = dp(12f)
-            textPaint.textAlign = Paint.Align.CENTER
-            canvas.drawText(state.speedLimitKmh.toString(), limCx, limCy + dp(4.5f), textPaint)
-        }
 
         drawAmapBlueLaneStrip(canvas, w, h)
     }

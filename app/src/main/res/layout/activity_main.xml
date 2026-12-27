@@ -101,11 +101,12 @@
             android:id="@+id/includedLiveHudPreview"
             layout="@layout/overlay_hud" />
 
-        <!-- 條件式彈出「路口放大視窗 (Junction View)」與左上角圓形時速儀表同步監視器 -->
-        <FrameLayout
+        <!-- 條件式彈出「路口放大視窗 (Junction View)」與下方時速/測速預警膠囊（垂直排列，絕不遮擋路口圖） -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp">
+            android:layout_marginTop="6dp"
+            android:orientation="vertical">
 
             <tw.navihud.ui.view.JunctionViewCanvasView
                 android:id="@+id/previewJunctionView"
@@ -114,9 +115,8 @@
                 android:visibility="gone" />
 
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
                 android:layout_marginTop="6dp"
                 android:orientation="vertical">
 
@@ -124,7 +124,7 @@
                     android:id="@+id/includedSpeedPodPreview"
                     layout="@layout/overlay_speed_pod" />
             </LinearLayout>
-        </FrameLayout>
+        </LinearLayout>
 
         <TextView
             android:id="@+id/tvLiveTelemetryDebug"
