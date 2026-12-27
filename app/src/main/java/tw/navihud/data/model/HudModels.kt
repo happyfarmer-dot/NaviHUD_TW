@@ -369,7 +369,7 @@ data class HudUiState(
     val alertCooldownSeconds: Int = 30,            // 神盾風格警報冷卻間隔 (15 / 30 / 60 / 999=單次)
     val alertFixedCamerasEnabled: Boolean = true,  // 固定測速語音開關
     val alertIntervalCamerasEnabled: Boolean = true, // 區間測速語音開關
-    val alertTechEnforcementEnabled: Boolean = false, // 科技執法語音開關 (預設靜音僅顯示，減少市區吵雜)
+    val alertTechEnforcementEnabled: Boolean = true, // 科技執法語音開關 (預設開啟，確保路口科技執法確實提醒)
     val isMapsActivelyNavigating: Boolean = false,
     val overlayOpacityPct: Int = 78,      // 懸浮窗背景不透明度 (30% ~ 100%，預設 78% / α=0.78)
     val gpsSpeedKmh: Int = 0,             // Module 4: GPS 真實時速

@@ -15,6 +15,8 @@ object SpatialEnforcementEngine {
     private const val EARTH_RADIUS_METERS = 6371000.0
     const val DEFAULT_ALERT_RADIUS_METERS = 650.0
     const val MAX_BEARING_ANGLE_DIFF_DEG = 35.0
+    const val MAX_CARDINAL_FIXED_BEARING_DIFF_DEG = 50.0
+    const val MAX_TECH_ENFORCEMENT_BEARING_DIFF_DEG = 65.0
 
     fun calculateDistanceMeters(
         lat1: Double,
@@ -147,23 +149,32 @@ object SpatialEnforcementEngine {
             val distance = calculateDistanceMeters(lat, lon, camera.latitude, camera.longitude)
             if (distance > alertRadiusMeters) continue
 
-            // 參考 SpeedLauncher CameraAlerter$nearestAhead：確認相機位於車輛「正前方 ±60°」範圍內，
-            // 一旦通過相機（變成在車尾後方）立即停止警報！
-            if (distance >= 12.0) {
+            val isTech = camera.cameraType == tw.navihud.data.model.CameraType.TECH_ENFORCEMENT
+            // 參考 SpeedLauncher CameraAlerter$nearestAhead：確認相機位於車輛正前方範圍內，
+            // 一旦通過相機（變成在車尾後方）立即停止警報；路口科技執法容許 ±75° 彎道進場且 25m 內不誤消
+            val aheadMinDist = if (isTech) 25.0 else 12.0
+            val aheadMaxAngle = if (isTech) 75.0 else 60.0
+            if (distance >= aheadMinDist) {
                 val bearingToCamera = OsmTrafficSignalClient.initialBearingDegrees(lat, lon, camera.latitude, camera.longitude)
                 val aheadAngleDiff = calculateMinimumBearingDifference(vehicleBearing, bearingToCamera.toFloat())
-                if (aheadAngleDiff > 60.0) continue
+                if (aheadAngleDiff > aheadMaxAngle) continue
             }
 
             val bearingDiff = when {
                 camera.bearing < 0f -> 0.0
-                camera.isBidirectional -> minOf(
+                camera.isBidirectional || (isTech && distance <= 150.0) -> minOf(
                     calculateMinimumBearingDifference(vehicleBearing, camera.bearing),
                     calculateMinimumBearingDifference(vehicleBearing, (camera.bearing + 180f) % 360f)
                 )
                 else -> calculateMinimumBearingDifference(vehicleBearing, camera.bearing)
             }
-            if (bearingDiff > MAX_BEARING_ANGLE_DIFF_DEG) continue
+            val isCardinalQuantized = camera.bearing >= 0f && (camera.bearing % 90f == 0f)
+            val maxBearingDiff = when {
+                isTech -> MAX_TECH_ENFORCEMENT_BEARING_DIFF_DEG
+                isCardinalQuantized -> MAX_CARDINAL_FIXED_BEARING_DIFF_DEG
+                else -> MAX_BEARING_ANGLE_DIFF_DEG
+            }
+            if (bearingDiff > maxBearingDiff) continue
 
             val (_, rawWeight) = evaluateRoadLevelAndWeight(
                 speedKmh = speedKmh,

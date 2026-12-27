@@ -227,6 +227,18 @@ class JunctionViewCanvasView @JvmOverloads constructor(
         val isRed = tl.currentPhase == tw.navihud.data.model.TrafficLightPhase.RED
         val isYellow = tl.currentPhase == tw.navihud.data.model.TrafficLightPhase.YELLOW
         val isGreen = tl.currentPhase == tw.navihud.data.model.TrafficLightPhase.GREEN
+        val hasConcretePhase = isRed || isYellow || isGreen
+
+        // 高架/快速道路出口匝道若無實際紅黃綠燈相，不顯示誤導性的「前方號誌路口」
+        val isHighwayExitLike = state.primaryDirection == ManeuverDirection.EXIT_RIGHT ||
+            state.primaryDirection == ManeuverDirection.EXIT_LEFT ||
+            state.primaryDirection == ManeuverDirection.MERGE_RIGHT ||
+            state.primaryDirection == ManeuverDirection.MERGE_LEFT ||
+            state.junctionName.contains("出口") ||
+            state.junctionName.contains("匝道") ||
+            state.junctionName.contains("交流道") ||
+            state.junctionName.contains("快速道")
+        if (isHighwayExitLike && !hasConcretePhase) return
 
         val activeColor = when {
             isRed -> Color.parseColor("#FFFF5252")
@@ -252,7 +264,7 @@ class JunctionViewCanvasView @JvmOverloads constructor(
         val boxW = dp(30f) + textW + dp(12f)
         val boxH = dp(30f)
         val boxLeft = (vRight + dp(6f)).coerceAtMost(w - boxW - dp(6f))
-        val boxTop = (hTop - dp(4f)).coerceAtLeast(dp(6f))
+        val boxTop = (hTop - dp(4f)).coerceAtLeast(dp(32f))
 
         // 號誌外框卡片
         fillPaint.color = Color.parseColor("#E60D1526")
@@ -1013,21 +1025,7 @@ class JunctionViewCanvasView @JvmOverloads constructor(
             y2 = endY
         )
 
-        // 4. 左上角路口名稱與距離膠囊
-        val headerText = buildString {
-            if (state.distanceMeters > 0) append("${state.distanceMeters}m • ")
-            append(state.junctionName.ifBlank { "前方實景路口" }.take(10))
-        }
-        textPaint.textSize = dp(10.5f)
-        textPaint.textAlign = Paint.Align.LEFT
-        val hw = textPaint.measureText(headerText) + dp(16f)
-        rectF.set(dp(8f), dp(8f), dp(8f) + hw, dp(28f))
-        fillPaint.color = Color.parseColor("#DD0D1526")
-        canvas.drawRoundRect(rectF, dp(8f), dp(8f), fillPaint)
-        textPaint.color = Color.WHITE
-        canvas.drawText(headerText, dp(16f), dp(22f), textPaint)
-
-        // 5. 誠實號誌徽章與底部車道藍條（無車道資料時自動隱藏）
+        // 4. 誠實號誌徽章與底部車道藍條（左上角預留給時速球，不再繪製重複膠囊避免重疊遮擋）
         if (state.trafficLight.isActive) {
             drawStopLineTrafficLightBadge(canvas, w * 0.58f, h * 0.24f, w)
         }
@@ -1161,6 +1159,16 @@ class JunctionViewCanvasView @JvmOverloads constructor(
         var pivotY = idealJunctionY
         var snappedRad = Math.toRadians((state.exitBearing - 90).toDouble())
         val targetDeg = ((state.exitBearing % 360) + 360) % 360
+        val isRightManeuver = state.primaryDirection == ManeuverDirection.TURN_RIGHT ||
+            state.primaryDirection == ManeuverDirection.SHARP_RIGHT ||
+            state.primaryDirection == ManeuverDirection.SLIGHT_RIGHT ||
+            state.primaryDirection == ManeuverDirection.EXIT_RIGHT ||
+            state.primaryDirection == ManeuverDirection.MERGE_RIGHT
+        val isLeftManeuver = state.primaryDirection == ManeuverDirection.TURN_LEFT ||
+            state.primaryDirection == ManeuverDirection.SHARP_LEFT ||
+            state.primaryDirection == ManeuverDirection.SLIGHT_LEFT ||
+            state.primaryDirection == ManeuverDirection.EXIT_LEFT ||
+            state.primaryDirection == ManeuverDirection.MERGE_LEFT
         var bestScore = Float.MAX_VALUE
         for (way in state.realRoadPolylines) {
             val pts = way.pointsMeters
@@ -1179,6 +1187,9 @@ class JunctionViewCanvasView @JvmOverloads constructor(
                     if (segLen < 4f) continue
                     // 轉為車頭向上方位角 (0=正前, 90=右, 270=左)
                     val segBearing = ((Math.toDegrees(kotlin.math.atan2(vx.toDouble(), vy.toDouble())) % 360.0) + 360.0) % 360.0
+                    // 嚴格禁止右轉/右出口吸附至左側道路，或左轉/左出口吸附至右側道路
+                    if (isRightManeuver && (segBearing < 5.0 || segBearing > 170.0)) continue
+                    if (isLeftManeuver && (segBearing < 190.0 || segBearing > 355.0)) continue
                     val diff = kotlin.math.abs(((segBearing - targetDeg + 540.0) % 360.0) - 180.0).toFloat()
                     if (diff <= 50f) {
                         val px0 = if (dirSign == 1) ax else bx
@@ -1216,21 +1227,7 @@ class JunctionViewCanvasView @JvmOverloads constructor(
         strokePaint.strokeWidth = dp(2f)
         canvas.drawCircle(originX, originY + dp(8f), dp(7f), strokePaint)
 
-        // 8. 左上角路口名稱與距離浮動標籤
-        val headerText = buildString {
-            if (state.distanceMeters > 0) append("${state.distanceMeters}m • ")
-            append(state.junctionName.ifBlank { "現地實景路口" }.take(10))
-        }
-        textPaint.textSize = dp(10.5f)
-        textPaint.textAlign = Paint.Align.LEFT
-        val hw = textPaint.measureText(headerText) + dp(16f)
-        rectF.set(dp(8f), dp(8f), dp(8f) + hw, dp(28f))
-        fillPaint.color = Color.parseColor("#DD0D1526")
-        canvas.drawRoundRect(rectF, dp(8f), dp(8f), fillPaint)
-        textPaint.color = Color.WHITE
-        canvas.drawText(headerText, dp(16f), dp(22f), textPaint)
-
-        // 9. 誠實紅綠燈停止線徽章與底部車道藍條（無 turn:lanes 時自動隱藏）
+        // 8. 誠實紅綠燈停止線徽章與底部車道藍條（左上角預留給時速球，不繪製重疊膠囊）
         if (state.trafficLight.isActive) {
             drawStopLineTrafficLightBadge(canvas, originX + dp(34f), junctionY - dp(20f), w)
         }
@@ -1831,7 +1828,12 @@ class JunctionViewCanvasView @JvmOverloads constructor(
     }
 
     private fun drawDataSourceBadge(canvas: Canvas, w: Float) {
-        val label = state.dataSourceBadge
+        val svBitmap = state.streetViewBitmap
+        val label = if (svBitmap != null && !svBitmap.isRecycled) {
+            "Google 實景街景"
+        } else {
+            state.dataSourceBadge
+        }
         if (label.isBlank()) return
         textPaint.textSize = dp(9.5f)
         val textW = textPaint.measureText(label)

@@ -252,11 +252,12 @@ class AmapVoiceEngine(context: Context) : TextToSpeech.OnInitListener {
             overspeedToleranceKmh: Int = 5,
             alertFixedEnabled: Boolean = true,
             alertIntervalEnabled: Boolean = true,
-            alertTechEnabled: Boolean = false
+            alertTechEnabled: Boolean = true
         ): CameraAudioDecision {
             if (alreadyAnnounced) return CameraAudioDecision(false, false)
             if (alertMode == tw.navihud.data.model.CameraAlertMode.SILENT) return CameraAudioDecision(false, false)
-            if (gpsSpeedKmh < 10) return CameraAudioDecision(false, false)
+            val minSpeedKmh = if (alert.cameraType == CameraType.TECH_ENFORCEMENT) 3 else 10
+            if (gpsSpeedKmh < minSpeedKmh) return CameraAudioDecision(false, false)
             if (alert.distanceMeters > alertDistanceM.toDouble()) return CameraAudioDecision(false, false)
 
             // 神盾點位類型獨立過濾（例如關閉市區密集科技執法語音，只保留固定與區間測速）
@@ -273,7 +274,10 @@ class AmapVoiceEngine(context: Context) : TextToSpeech.OnInitListener {
             }
 
             val isOverspeed = gpsSpeedKmh > (effectiveSpeedLimitKmh + overspeedToleranceKmh.coerceIn(0, 15))
-            if (alertMode == tw.navihud.data.model.CameraAlertMode.OVERSPEED_ONLY && !isOverspeed) {
+            if (alertMode == tw.navihud.data.model.CameraAlertMode.OVERSPEED_ONLY &&
+                !isOverspeed &&
+                alert.cameraType != CameraType.TECH_ENFORCEMENT
+            ) {
                 return CameraAudioDecision(false, false)
             }
 

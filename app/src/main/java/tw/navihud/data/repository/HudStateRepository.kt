@@ -159,7 +159,7 @@ object HudStateRepository {
         val savedCooldown = prefs?.getInt(KEY_ALERT_COOLDOWN_SEC, 30) ?: 30
         val savedFixedEnabled = prefs?.getBoolean(KEY_ALERT_FIXED_ENABLED, true) ?: true
         val savedIntervalEnabled = prefs?.getBoolean(KEY_ALERT_INTERVAL_ENABLED, true) ?: true
-        val savedTechEnabled = prefs?.getBoolean(KEY_ALERT_TECH_ENABLED, false) ?: false
+        val savedTechEnabled = prefs?.getBoolean(KEY_ALERT_TECH_ENABLED, true) ?: true
         val savedCrossViewMode = tw.navihud.data.model.CrossViewMode.fromPref(
             prefs?.getString(KEY_CROSS_VIEW_MODE, tw.navihud.data.model.CrossViewMode.VECTOR_MODEL.prefValue)
         )
@@ -194,9 +194,11 @@ object HudStateRepository {
         repoScope.launch {
             val db = AppDatabase.getInstance(appContext)
             val camDao = db.speedCameraDao()
-            if (camDao.getCount() == 0) {
+            val builtInCamVer = prefs?.getInt("builtin_camera_asset_ver", 0) ?: 0
+            if (camDao.getCount() == 0 || builtInCamVer < 2) {
                 val builtIn = CameraDataImporter.loadBuiltInCamerasFromAssets(appContext)
                 camDao.insertAll(builtIn)
+                prefs?.edit()?.putInt("builtin_camera_asset_ver", 2)?.apply()
             }
             refreshMemoryCacheFromDao(camDao.getAllCameras())
 

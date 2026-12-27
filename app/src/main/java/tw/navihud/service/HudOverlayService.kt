@@ -775,9 +775,10 @@ class HudOverlayService : Service(), SensorEventListener {
             destination = nav.roadDestination
         )
 
-        // 當「路口放大視窗」已經展開時，放大視窗內已包含更完整的車道藍牌，主卡片即可隱藏重複車道條以節省高度！
+        // 僅當「路口放大視窗」展開且內含車道藍牌時才隱藏主卡片車道條；若放大視窗無車道資料則保留顯示！
         val laneGuidance = state.laneAndJunctionGuidance
-        if (!state.junctionViewState.isVisible && laneGuidance.isActive && laneGuidance.lanes.isNotEmpty()) {
+        val junctionHasLaneStrip = state.junctionViewState.isVisible && state.junctionViewState.laneDirections.isNotEmpty()
+        if (!junctionHasLaneStrip && laneGuidance.isActive && laneGuidance.lanes.isNotEmpty()) {
             binding.containerZeroTextLaneStrip.visibility = View.VISIBLE
             populateZeroTextLaneStrip(binding.containerZeroTextLaneStrip, laneGuidance.lanes)
         } else {
