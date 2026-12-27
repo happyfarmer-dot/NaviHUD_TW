@@ -100,6 +100,8 @@ class JunctionViewCanvasView @JvmOverloads constructor(
                             drawRoundaboutTopDown(canvas, w, h)
                         state.templateType == JunctionTemplateType.FIVE_WAY_STAR_TOP_DOWN ->
                             drawFiveWayStarTopDown(canvas, w, h)
+                        state.realRoadPolylines.isNotEmpty() ->
+                            drawRealOsmPolylineMiniMap(canvas, w, h)
                         isHighwayOrRampContext() ->
                             drawHighwayExit3D(canvas, w, h)
                         else ->
@@ -1111,61 +1113,93 @@ class JunctionViewCanvasView @JvmOverloads constructor(
         canvas.drawRect(0f, h * 0.62f, w, h, fillPaint)
         fillPaint.shader = null
 
-        // 3. v5.2.0：依實際 exitBearing 角度（而非僅左/右三段）精準疊加高德風格黃色轉向箭頭
-        val relDeg = (((state.exitBearing % 360) + 540) % 360) - 180 // -180..+180 (0=直行, -90=左轉, +90=右轉)
-        val clampedDeg = relDeg.coerceIn(-120, 120)
-        val turnFrac = (clampedDeg / 90f).coerceIn(-1.2f, 1.2f)
-        val startX = (w * (0.50f + turnFrac * 0.10f)).coerceIn(w * 0.32f, w * 0.68f)
-        val endX = (w * (0.50f + turnFrac * 0.34f)).coerceIn(dp(26f), w - dp(26f))
-        val endY = (h * (0.44f + kotlin.math.abs(turnFrac) * 0.10f)).coerceIn(h * 0.40f, h * 0.60f)
-        drawThickYellowGuidanceArrow(
-            canvas = canvas,
-            x0 = startX,
-            y0 = h * 0.86f,
-            x1 = w * 0.50f,
-            y1 = h * 0.58f,
-            x2 = endX,
-            y2 = endY
-        )
+        // 3. v5.4.1：透視貼地行車路線箭頭（先沿底部進場車道向前推進至路口柏油平面，再順著橫向車道平貼轉出，絕不射向牆面/路牌/天空）
+        val relDeg = (((state.exitBearing % 360) + 540) % 360) - 180 // -180..+180
+        val isRight = DrivingSanityGuard.isRightManeuver(state.primaryDirection) || relDeg > 18
+        val isLeft = DrivingSanityGuard.isLeftManeuver(state.primaryDirection) || relDeg < -18
+        val turnSign = when {
+            isRight -> 1f
+            isLeft -> -1f
+            else -> 0f
+        }
+        val startX = w * (0.50f + turnSign * 0.08f)
+        val startY = h * 0.95f
+        val pivotX = w * (0.50f + turnSign * 0.04f)
+        val pivotY = h * 0.68f
+        val endX = (w * (0.50f + turnSign * 0.30f)).coerceIn(dp(30f), w - dp(30f))
+        val endY = if (turnSign == 0f) h * 0.57f else h * 0.62f
 
-        // 4. 誠實號誌徽章與底部車道藍條（左上角預留給時速球，不再繪製重複膠囊避免重疊遮擋）
+        path.reset()
+        path.moveTo(startX, startY)
+        path.lineTo(pivotX, h * 0.74f)
+        path.quadTo(pivotX, pivotY, endX, endY)
+
+        // 柔和琥珀外發光 + 深色描邊 + 漸層貼地箭身
+        strokePaint.shader = null
+        strokePaint.color = Color.parseColor("#44F59E0B")
+        strokePaint.strokeWidth = dp(17f)
+        strokePaint.strokeCap = Paint.Cap.ROUND
+        strokePaint.strokeJoin = Paint.Join.ROUND
+        strokePaint.pathEffect = null
+        canvas.drawPath(path, strokePaint)
+
+        strokePaint.color = Color.parseColor("#FF0F172A")
+        strokePaint.strokeWidth = dp(12.5f)
+        canvas.drawPath(path, strokePaint)
+
+        strokePaint.shader = LinearGradient(
+            startX, startY, endX, endY,
+            Color.parseColor("#FFFDE047"),
+            Color.parseColor("#FFF59E0B"),
+            Shader.TileMode.CLAMP
+        )
+        strokePaint.strokeWidth = dp(8.8f)
+        canvas.drawPath(path, strokePaint)
+        strokePaint.shader = null
+
+        val arrowAngleDeg = Math.toDegrees(atan2((endY - pivotY).toDouble(), (endX - pivotX).toDouble())).toFloat()
+        canvas.save()
+        canvas.translate(endX, endY)
+        canvas.rotate(arrowAngleDeg)
+        path.reset()
+        path.moveTo(dp(11.5f), 0f)
+        path.lineTo(-dp(6f), -dp(9.5f))
+        path.lineTo(-dp(6f), dp(9.5f))
+        path.close()
+        fillPaint.shader = null
+        fillPaint.color = Color.parseColor("#FFFACC15")
+        canvas.drawPath(path, fillPaint)
+        strokePaint.color = Color.parseColor("#FF0F172A")
+        strokePaint.strokeWidth = dp(1.8f)
+        canvas.drawPath(path, strokePaint)
+        canvas.restore()
+
+        // 4. 誠實號誌徽章（左上角預留給時速球，不再繪製重複膠囊避免重疊遮擋）
         if (state.trafficLight.isActive) {
             drawStopLineTrafficLightBadge(canvas, w * 0.58f, h * 0.24f, w)
         }
-        drawAmapBlueLaneStrip(canvas, w, h)
     }
 
     // =========================================================================
-    // v4.1.0 真實 OpenStreetMap 現地折線路網即時投影 (連彎道、分隔島、立體高架與新道路皆 100% 照現地繪製)
+    // v5.4.1 車規深色真實 OpenStreetMap 現地折線路網投影（無醜陋黑格線，100% 貼合實際彎道與岔角）
     // =========================================================================
     private fun drawRealOsmPolylineMiniMap(canvas: Canvas, w: Float, h: Float) {
-        // 1. 高對比深藍灰矢量地圖底色 + 微弱格線
-        fillPaint.shader = null
-        fillPaint.color = Color.parseColor("#FF182234")
+        // 1. 統一深海軍藍車規底色（移除黑底格線，與 3D 匝道視窗視覺完全一致）
+        fillPaint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            Color.parseColor("#FF162235"),
+            Color.parseColor("#FF223047"),
+            Shader.TileMode.CLAMP
+        )
         canvas.drawRect(0f, 0f, w, h, fillPaint)
+        fillPaint.shader = null
 
-        strokePaint.shader = null
-        strokePaint.color = Color.parseColor("#18CBD5E1")
-        strokePaint.strokeWidth = dp(1f)
-        strokePaint.pathEffect = null
-        val gridStep = dp(28f)
-        var gx = gridStep
-        while (gx < w) {
-            canvas.drawLine(gx, 0f, gx, h, strokePaint)
-            gx += gridStep
-        }
-        var gy = gridStep
-        while (gy < h) {
-            canvas.drawLine(0f, gy, w, gy, strokePaint)
-            gy += gridStep
-        }
-
-        // v5.2.0：車頭向上投影＋依路口距離自動縮放，確保前方待轉彎路口精準落在畫面中央
+        // 車頭向上投影＋依路口距離自動縮放，確保前方待轉彎路口精準落在畫面中央
         val originX = w * 0.50f
-        val originY = h * 0.72f
+        val originY = h * 0.78f
         val distM = state.distanceMeters.coerceIn(25, 220).toFloat()
-        val viewRangeM = (distM * 1.65f).coerceIn(80f, 260f)
-        val pxPerMeter = (h * 0.62f / viewRangeM).coerceIn(dp(0.85f), dp(3.8f))
+        val viewRangeM = (distM * 1.55f).coerceIn(75f, 240f)
+        val pxPerMeter = (h * 0.62f / viewRangeM).coerceIn(dp(0.9f), dp(3.8f))
 
         val surfaceWays = state.realRoadPolylines.filter { !it.isBridge }
         val bridgeWays = state.realRoadPolylines.filter { it.isBridge }
@@ -1178,7 +1212,7 @@ class JunctionViewCanvasView @JvmOverloads constructor(
                 way.highwayType.endsWith("_link") -> 8.5f
                 else -> 7.2f
             }
-            return (baseM * pxPerMeter).coerceIn(dp(10f), dp(42f))
+            return (baseM * pxPerMeter).coerceIn(dp(11f), dp(42f))
         }
 
         fun buildWayPath(way: tw.navihud.data.model.OsmRoadPolyline): Path {
@@ -1191,21 +1225,21 @@ class JunctionViewCanvasView @JvmOverloads constructor(
             return p
         }
 
-        // 2. 第一層：平面道路白色外路緣線
+        // 2. 第一層：平面道路立體水泥護緣白邊線
         strokePaint.strokeCap = Paint.Cap.ROUND
         strokePaint.strokeJoin = Paint.Join.ROUND
         strokePaint.pathEffect = null
         for (way in surfaceWays) {
             val p = buildWayPath(way)
-            strokePaint.color = Color.parseColor("#B8FFFFFF")
-            strokePaint.strokeWidth = roadWidthPx(way) + dp(3.2f)
+            strokePaint.color = Color.parseColor("#FF94A3B8")
+            strokePaint.strokeWidth = roadWidthPx(way) + dp(4.0f)
             canvas.drawPath(p, strokePaint)
         }
 
-        // 3. 第二層：平面道路深灰柏油路面
+        // 3. 第二層：平面道路深藍灰柏油路面 (#2A323D)
         for (way in surfaceWays) {
             val p = buildWayPath(way)
-            strokePaint.color = Color.parseColor("#FF334155")
+            strokePaint.color = Color.parseColor("#FF2A323D")
             strokePaint.strokeWidth = roadWidthPx(way)
             canvas.drawPath(p, strokePaint)
         }

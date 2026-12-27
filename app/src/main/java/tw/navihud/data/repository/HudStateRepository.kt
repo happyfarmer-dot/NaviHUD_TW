@@ -869,13 +869,26 @@ object HudStateRepository {
             val isTurnOrComplex = navNow.primaryDirection != tw.navihud.data.model.ManeuverDirection.STRAIGHT ||
                 navNow.isExitOrHighway ||
                 _uiState.value.laneAndJunctionGuidance.bridgeAction != tw.navihud.data.model.BridgeComplexAction.NONE
-            if (_uiState.value.isGoogleStreetViewEnabled && isTurnOrComplex && navDist in 10..220) {
-                // v5.2.0：將街景座標精準投射至「待轉彎路口前約 16 公尺處」，避免提早數百公尺截到錯誤路段
-                val lookahead = (navDist - 16).coerceIn(8, 200).toDouble()
+            val hasValidHeading = speedKmh >= 5.0 || bearing > 0.5f
+            if (_uiState.value.isGoogleStreetViewEnabled && isTurnOrComplex && hasValidHeading && navDist in 10..220) {
+                // v5.4.1：優先以 OSRM 精準路口節點往回退 22m 作為街景擷取點，確保鏡頭正對真實待轉路口車道
                 val rad = Math.toRadians(bearing.toDouble())
-                val targetLat = latitude + (lookahead * kotlin.math.cos(rad)) / 111_320.0
                 val cosLat = kotlin.math.cos(Math.toRadians(latitude)).coerceAtLeast(0.1)
-                val targetLon = longitude + (lookahead * kotlin.math.sin(rad)) / (111_320.0 * cosLat)
+                val osrmNode = latestOsrmGeometry
+                val osrmDist = osrmNode?.let {
+                    SpatialEnforcementEngine.calculateDistanceMeters(latitude, longitude, it.latitude, it.longitude)
+                } ?: Double.MAX_VALUE
+                val (targetLat, targetLon) = if (osrmNode != null && osrmDist in 18.0..260.0) {
+                    val backOffM = 22.0
+                    val bLat = osrmNode.latitude - (backOffM * kotlin.math.cos(rad)) / 111_320.0
+                    val bLon = osrmNode.longitude - (backOffM * kotlin.math.sin(rad)) / (111_320.0 * cosLat)
+                    Pair(bLat, bLon)
+                } else {
+                    val lookahead = (navDist - 22).coerceIn(8, 200).toDouble()
+                    val tLat = latitude + (lookahead * kotlin.math.cos(rad)) / 111_320.0
+                    val tLon = longitude + (lookahead * kotlin.math.sin(rad)) / (111_320.0 * cosLat)
+                    Pair(tLat, tLon)
+                }
                 val svKey = "${(targetLat * 2500).roundToInt()}_${(targetLon * 2500).roundToInt()}_${(bearing / 30f).roundToInt()}"
                 if (queriedStreetViewKeys.add(svKey)) {
                     repoScope.launch {
@@ -1621,9 +1634,9 @@ object HudStateRepository {
                     laneGuidance = laneGuidance,
                     nearbyOsmJunction = latestNearbyOsmJunction,
                     detectedMapsLaneBar = null,
-                realRoadPolylines = latestProjectedPolylines,
-                streetViewBitmap = latestStreetViewBitmap?.takeIf { !it.isRecycled && _uiState.value.isGoogleStreetViewEnabled && _uiState.value.googleMapsApiKey.isNotBlank() }
-            )
+                    realRoadPolylines = emptyList(),
+                    streetViewBitmap = null
+                )
 
                 val simSpeed = if (isBridgeStage) 48 else 34
                 val tlState = LaneAndComplexJunctionAnalyzer.evaluateTrafficLightCountdown(
@@ -1806,9 +1819,9 @@ object HudStateRepository {
             isMinimal3dMode = current.isMinimal3dMode,
             isHudMirrored = current.isHudMirrorMode,
             speedLimitKmh = speedLimit,
-                realRoadPolylines = latestProjectedPolylines,
-                streetViewBitmap = latestStreetViewBitmap?.takeIf { !it.isRecycled && _uiState.value.isGoogleStreetViewEnabled && _uiState.value.googleMapsApiKey.isNotBlank() }
-            )
+            realRoadPolylines = emptyList(),
+            streetViewBitmap = null
+        )
 
         _uiState.update { state ->
             val dash = SpatialEnforcementEngine.calculateDashboardSpeedKmh(
