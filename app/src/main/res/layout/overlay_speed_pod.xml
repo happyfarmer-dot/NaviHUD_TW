@@ -1,201 +1,121 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    高德（Amap）風格左上角圓形時速＋動態測速預警膠囊 (Speed & Camera Pod)
-    - 錨定於「頂部主導航卡片」正下方左側 (left: 12dp, top: 主卡片底緣 + 8dp)
-    - 常駐 68dp 深海軍藍圓環儀表 (超速時外圈自動轉為紅色警示光環)
-    - 進入測速/區間/科技執法警戒範圍時，向右平滑展開為圓角長膠囊顯示速限圓標、距離與執法類型標籤
-    - 長隧道斷訊 > 5s 時於圓環下方顯示「無 GPS・推算中」
+    獨立於路口放大圖正下方的「科技執法／測速橫幅」與「單一主車速圓環」
+    - 當路口放大圖展開時：車速圓環由路口視窗左上角單一呈現，此處僅顯示獨立深紅橫幅卡片，絕不遮擋道路與箭頭
+    - 當路口放大圖收合時：此處於左側顯示單一車速圓環，下方視情況顯示深紅執法橫幅
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/rootSpeedPodContainer"
-    android:layout_width="wrap_content"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical">
 
-    <!-- 主圓環 / 展開長膠囊本體 -->
+    <!-- 獨立深紅科技執法 / 區間測速 / 固定測速橫幅（對齊 navihud_fixed_mockup） -->
     <LinearLayout
-        android:id="@+id/layoutSpeedCameraPill"
-        android:layout_width="wrap_content"
-        android:layout_height="68dp"
-        android:background="@drawable/bg_amap_speed_pod_normal"
+        android:id="@+id/layoutCameraAlertBanner"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:background="@drawable/bg_camera_alert_banner"
         android:gravity="center_vertical"
-        android:minWidth="68dp"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp"
+        android:visibility="gone">
 
-        <!-- 常駐 68dp x 68dp 圓形時速儀表 -->
-        <LinearLayout
-            android:layout_width="68dp"
-            android:layout_height="68dp"
-            android:gravity="center"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/tvPodGpsSpeed"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:includeFontPadding="false"
-                android:shadowColor="#FF000000"
-                android:shadowDx="1.5"
-                android:shadowDy="1.5"
-                android:shadowRadius="4"
-                android:text="0"
-                android:textColor="#FFFFFFFF"
-                android:textSize="26sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvPodSpeedSub"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:shadowColor="#FF000000"
-                android:shadowDx="1"
-                android:shadowDy="1"
-                android:shadowRadius="3"
-                android:text="km/h 錶0"
-                android:textColor="#FF94A3B8"
-                android:textSize="9.5sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- 動態測速預警展開區 (無預警時完全收合 View.GONE) -->
-        <LinearLayout
-            android:id="@+id/layoutPodCameraAlertExpand"
+        <TextView
+            android:id="@+id/tvBannerAlertIcon"
             android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="⚠"
+            android:textColor="#FFF87171"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvBannerAlertPrimary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:maxLines="1"
+            android:text="科技執法 250m"
+            android:textColor="#FFFCA5A5"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvBannerAlertSep"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="6dp"
+            android:text="•"
+            android:textColor="#FF94A3B8"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvBannerAlertDetail"
+            android:layout_width="0dp"
             android:layout_height="match_parent"
+            android:layout_weight="1"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="2dp"
-            android:paddingEnd="14dp"
-            android:visibility="gone">
-
-            <!-- 紅框白底速限圓標 -->
-            <TextView
-                android:id="@+id/tvPodLimitSign"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:background="@drawable/bg_speed_limit_ring"
-                android:gravity="center"
-                android:text="60"
-                android:textColor="#FF111111"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/tvPodCameraDistance"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:includeFontPadding="false"
-                    android:shadowColor="#FF000000"
-                    android:shadowDx="1.5"
-                    android:shadowDy="1.5"
-                    android:shadowRadius="4"
-                    android:text="150m"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvPodCameraTypeTag"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:background="#FFD32F2F"
-                    android:maxLines="1"
-                    android:paddingHorizontal="6dp"
-                    android:paddingVertical="1dp"
-                    android:shadowColor="#FF000000"
-                    android:shadowDx="1"
-                    android:shadowDy="1"
-                    android:shadowRadius="2"
-                    android:text="科技執法：跨越雙白線"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-        </LinearLayout>
+            android:maxLines="1"
+            android:singleLine="true"
+            android:text="違規跨越雙白線 / 限速 60"
+            android:textColor="#FFFFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            app:autoSizeMaxTextSize="14sp"
+            app:autoSizeMinTextSize="10.5sp"
+            app:autoSizeStepGranularity="0.5sp"
+            app:autoSizeTextType="uniform" />
     </LinearLayout>
 
-    <!-- 項目四-1：長隧道 GPS 斷訊超過 5 秒時於時速圓環下方顯示「無 GPS・推算中」 -->
+    <!-- 單一主車速圓環（僅在路口放大圖未展開時顯示，確保全畫面最多只有 1 個車速讀數） -->
+    <LinearLayout
+        android:id="@+id/layoutCompactSpeedCircle"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_amap_speed_pod_normal"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:visibility="visible">
+
+        <TextView
+            android:id="@+id/tvPodGpsSpeed"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:text="0"
+            android:textColor="#FFFFFFFF"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvPodSpeedSub"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="km/h"
+            android:textColor="#FF94A3B8"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- 長隧道 GPS 斷訊超過 5 秒提示 -->
     <TextView
         android:id="@+id/tvPodNoGpsDrBadge"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:background="#FFB71C1C"
-        android:paddingHorizontal="7dp"
+        android:paddingHorizontal="8dp"
         android:paddingVertical="2dp"
-        android:shadowColor="#FF000000"
-        android:shadowDx="1"
-        android:shadowDy="1"
-        android:shadowRadius="3"
         android:text="無 GPS・推算中"
         android:textColor="#FFFFFFFF"
         android:textSize="10.5sp"
         android:textStyle="bold"
         android:visibility="gone" />
-
-    <!-- v3.1 重度高德模式：全路線號誌倒數估算膠囊 (強制標註「推算參考」) -->
-    <LinearLayout
-        android:id="@+id/layoutPodTrafficLight"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:background="@drawable/bg_amap_top_card"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="4dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/tvPodTrafficLightTimer"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:shadowColor="#FF000000"
-            android:shadowDx="1"
-            android:shadowDy="1"
-            android:shadowRadius="3"
-            android:text="🟢 18s"
-            android:textColor="#FF4ADE80"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvPodTrafficLightRefBadge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="5dp"
-            android:background="#FF1E293B"
-            android:paddingHorizontal="4dp"
-            android:paddingVertical="1dp"
-            android:text="推算參考"
-            android:textColor="#FF94A3B8"
-            android:textSize="9.5sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvPodTrafficLightAdvice"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="5dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:shadowColor="#FF000000"
-            android:shadowDx="1"
-            android:shadowDy="1"
-            android:shadowRadius="2"
-            android:text="綠波可通過"
-            android:textColor="#FFE2E8F0"
-            android:textSize="10.5sp"
-            android:textStyle="bold" />
-    </LinearLayout>
 
 </LinearLayout>

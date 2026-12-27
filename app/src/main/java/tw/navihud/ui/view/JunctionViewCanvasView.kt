@@ -67,6 +67,9 @@ class JunctionViewCanvasView @JvmOverloads constructor(
         canvas.save()
         canvas.clipPath(path)
 
+        val svBitmap = state.streetViewBitmap
+        val isRenderingStreetView = canRenderStreetViewSafely(svBitmap)
+
         when (state.crossViewMode) {
             tw.navihud.data.model.CrossViewMode.HUD -> {
                 drawHudOverlayMode(canvas, w, h)
@@ -75,38 +78,29 @@ class JunctionViewCanvasView @JvmOverloads constructor(
                 drawArNavigationOverlay(canvas, w, h)
             }
             tw.navihud.data.model.CrossViewMode.LANE_3D -> {
-                drawLaneLevel3DMode(canvas, w, h)
+                if (isHighwayOrRampContext()) {
+                    drawHighwayExit3D(canvas, w, h)
+                } else {
+                    drawLaneLevel3DMode(canvas, w, h)
+                }
+                drawTopLeftSpeedCircle(canvas)
                 drawDistanceProgressBar(canvas, w, h)
-                drawDataSourceBadge(canvas, w)
+                drawDataSourceBadge(canvas, w, isStreetView = false)
             }
             tw.navihud.data.model.CrossViewMode.VECTOR_MODEL,
             tw.navihud.data.model.CrossViewMode.NONE -> {
-                val svBitmap = state.streetViewBitmap
-                if (svBitmap != null && !svBitmap.isRecycled) {
+                if (isRenderingStreetView && svBitmap != null) {
                     drawRealStreetViewJunction(canvas, w, h, svBitmap)
-                } else if (state.realRoadPolylines.isNotEmpty()) {
-                    drawRealOsmPolylineMiniMap(canvas, w, h)
+                } else if (isHighwayOrRampContext()) {
+                    drawHighwayExit3D(canvas, w, h)
+                } else if (state.templateType == JunctionTemplateType.ROUNDABOUT_TOP_DOWN) {
+                    drawRoundaboutTopDown(canvas, w, h)
                 } else {
-                    when (state.templateType) {
-                        JunctionTemplateType.ROUNDABOUT_TOP_DOWN -> drawRoundaboutTopDown(canvas, w, h)
-                        JunctionTemplateType.INNER_OUTER_ELEVATED_SPLIT_3D -> drawInnerOuterElevatedSplit3D(canvas, w, h)
-                        JunctionTemplateType.TW_BRIDGE_SIGNBOARD_3D -> drawTaiwanBridgeSignboard3D(canvas, w, h)
-                        JunctionTemplateType.HIGHWAY_EXIT_3D -> drawHighwayExit3D(canvas, w, h)
-                        JunctionTemplateType.FIVE_WAY_STAR_TOP_DOWN,
-                        JunctionTemplateType.CROSSROAD_TOP_DOWN,
-                        JunctionTemplateType.NONE -> {
-                            if (state.branchBearings.size >= 3) {
-                                drawRealBearingVectorCross(canvas, w, h)
-                            } else if (state.templateType == JunctionTemplateType.FIVE_WAY_STAR_TOP_DOWN) {
-                                drawFiveWayStarTopDown(canvas, w, h)
-                            } else {
-                                drawCrossroadTopDown(canvas, w, h)
-                            }
-                        }
-                    }
+                    drawCrossroadTopDown(canvas, w, h)
                 }
+                drawTopLeftSpeedCircle(canvas)
                 drawDistanceProgressBar(canvas, w, h)
-                drawDataSourceBadge(canvas, w)
+                drawDataSourceBadge(canvas, w, isStreetView = isRenderingStreetView)
             }
         }
 
@@ -126,29 +120,34 @@ class JunctionViewCanvasView @JvmOverloads constructor(
     }
 
     // =========================================================================
-    // 模板 A：高德風格平面十字 / T 字路口放大圖 (images_22 / 25)
+    // 模板 A：車規深色平面十字 / T 字路口放大圖（統一深藍灰柏油與立體路緣風格）
     // =========================================================================
     private fun drawCrossroadTopDown(canvas: Canvas, w: Float, h: Float) {
-        // 1. 淺灰地圖背景 (高對比日夜間通吃)
-        fillPaint.shader = null
-        fillPaint.color = Color.parseColor("#FFE2E8F0")
+        // 1. 深海軍藍車規底色（與 3D 匝道視窗完全統一）
+        fillPaint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            Color.parseColor("#FF162235"),
+            Color.parseColor("#FF223047"),
+            Shader.TileMode.CLAMP
+        )
         canvas.drawRect(0f, 0f, w, h, fillPaint)
+        fillPaint.shader = null
 
         val dir = state.primaryDirection
         val vRoadW = w * 0.36f
         val vLeft = (w - vRoadW) / 2f
         val vRight = vLeft + vRoadW
-        val hTop = h * 0.24f
+        val hTop = h * 0.26f
         val hBottom = h * 0.62f
 
-        // 2. 深色柏油十字路口主體
-        fillPaint.color = Color.parseColor("#FF2D333B")
+        // 2. 深藍灰柏油十字路口主體 (#2A323D)
+        fillPaint.color = Color.parseColor("#FF2A323D")
         canvas.drawRect(vLeft, 0f, vRight, h, fillPaint)
         canvas.drawRect(0f, hTop, w, hBottom, fillPaint)
 
-        // 3. 道路白實邊線
-        strokePaint.color = Color.WHITE
-        strokePaint.strokeWidth = dp(2f)
+        // 3. 道路立體水泥護緣白邊線
+        strokePaint.color = Color.parseColor("#FFCBD5E1")
+        strokePaint.strokeWidth = dp(2.4f)
         strokePaint.pathEffect = null
         canvas.drawLine(vLeft, 0f, vLeft, hTop, strokePaint)
         canvas.drawLine(vRight, 0f, vRight, hTop, strokePaint)
@@ -601,14 +600,20 @@ class JunctionViewCanvasView @JvmOverloads constructor(
         path.moveTo(x0, y0)
         path.quadTo(x1, y1, x2, y2)
 
-        // 黑色外描邊
-        strokePaint.color = Color.parseColor("#FF0F172A")
-        strokePaint.strokeWidth = dp(12f)
+        // 柔和琥珀黃外發光暈 (3D 貼地發光感)
+        strokePaint.shader = null
+        strokePaint.color = Color.parseColor("#44F59E0B")
+        strokePaint.strokeWidth = dp(17f)
         strokePaint.strokeCap = Paint.Cap.ROUND
         strokePaint.pathEffect = null
         canvas.drawPath(path, strokePaint)
 
-        // 亮黃漸層粗箭身 (高德風格高亮金黃 -> 暖黃)
+        // 深色外描邊
+        strokePaint.color = Color.parseColor("#FF0F172A")
+        strokePaint.strokeWidth = dp(12.5f)
+        canvas.drawPath(path, strokePaint)
+
+        // 琥珀黃 3D 漸層粗箭身 (#FDE047 -> #F59E0B)
         strokePaint.shader = LinearGradient(
             x0, y0, x2, y2,
             Color.parseColor("#FFFDE047"),
@@ -616,7 +621,7 @@ class JunctionViewCanvasView @JvmOverloads constructor(
             Shader.TileMode.CLAMP
         )
         strokePaint.color = Color.parseColor("#FFFACC15")
-        strokePaint.strokeWidth = dp(8.5f)
+        strokePaint.strokeWidth = dp(8.8f)
         canvas.drawPath(path, strokePaint)
         strokePaint.shader = null
 
@@ -628,9 +633,9 @@ class JunctionViewCanvasView @JvmOverloads constructor(
         canvas.translate(x2, y2)
         canvas.rotate(angleDeg)
         path.reset()
-        path.moveTo(dp(11f), 0f)
-        path.lineTo(-dp(6f), -dp(9.5f))
-        path.lineTo(-dp(6f), dp(9.5f))
+        path.moveTo(dp(11.5f), 0f)
+        path.lineTo(-dp(6f), -dp(9.8f))
+        path.lineTo(-dp(6f), dp(9.8f))
         path.close()
         fillPaint.shader = null
         fillPaint.color = Color.parseColor("#FFFACC15")
@@ -656,36 +661,7 @@ class JunctionViewCanvasView @JvmOverloads constructor(
     }
 
     private fun drawAmapBlueLaneStrip(canvas: Canvas, w: Float, h: Float) {
-        // 自主降級規則：無 turn:lanes / OSRM lanes 資料時自動隱藏藍色車道引導板，絕不渲染空白方框！
-        if (!state.hasExplicitLaneData || state.laneDirections.isEmpty()) return
-
-        val count = state.laneDirections.size.coerceIn(1, 6)
-        val cellW = dp(32f)
-        val totalW = count * cellW
-        val stripH = dp(36f)
-        val left = (w - totalW) / 2f
-        val top = h - stripH - dp(12f)
-
-        rectF.set(left, top, left + totalW, top + stripH)
-        fillPaint.shader = null
-        fillPaint.color = Color.parseColor("#FF1D4ED8")
-        canvas.drawRoundRect(rectF, dp(7f), dp(7f), fillPaint)
-        strokePaint.color = Color.parseColor("#BBFFFFFF")
-        strokePaint.strokeWidth = dp(1.2f)
-        strokePaint.pathEffect = null
-        canvas.drawRoundRect(rectF, dp(7f), dp(7f), strokePaint)
-
-        for (i in 0 until count) {
-            if (i > 0) {
-                val x = left + i * cellW
-                canvas.drawLine(x, top + dp(5f), x, top + stripH - dp(5f), strokePaint)
-            }
-            val cx = left + (i + 0.5f) * cellW
-            val cy = top + stripH / 2f
-            val dir = state.laneDirections[i]
-            val isRec = state.recommendedLaneIndices.contains(i)
-            drawLaneStripArrowIcon(canvas, cx, cy, dir, isRec)
-        }
+        // 車道指示牌已統一整合至頂部深色導航卡片下半層，3D 路口視窗保持純淨不再繪製底部遮擋藍牌
     }
 
     private fun drawLaneStripArrowIcon(
@@ -1823,28 +1799,85 @@ class JunctionViewCanvasView @JvmOverloads constructor(
         return if (diff > 180) 360 - diff else diff
     }
 
-    private fun drawDataSourceBadge(canvas: Canvas, w: Float) {
-        val svBitmap = state.streetViewBitmap
-        val label = if (svBitmap != null && !svBitmap.isRecycled) {
-            "Google 實景街景"
-        } else {
-            state.dataSourceBadge
-        }
-        if (label.isBlank()) return
-        textPaint.textSize = dp(9.5f)
+    /**
+     * 判斷是否可安全顯示 Google 實景街景：
+     * 若缺乏精準轉向角度資料（例如文字寫靠右/下匝道，但 exitBearing 仍為直行或反向），
+     * 強制降級回統一的 3D 匝道/路口示意圖，杜絕「文字靠右、街景箭頭指直行」的危險誤導。
+     */
+    private fun canRenderStreetViewSafely(bitmap: android.graphics.Bitmap?): Boolean {
+        if (bitmap == null || bitmap.isRecycled) return false
+        val relDeg = (((state.exitBearing % 360) + 540) % 360) - 180
+        val isRight = DrivingSanityGuard.isRightManeuver(state.primaryDirection)
+        val isLeft = DrivingSanityGuard.isLeftManeuver(state.primaryDirection)
+        if (isRight && relDeg <= 15) return false
+        if (isLeft && relDeg >= -15) return false
+        if (isHighwayOrRampContext() && kotlin.math.abs(relDeg) < 20) return false
+        return true
+    }
+
+    private fun isHighwayOrRampContext(): Boolean {
+        return state.templateType == JunctionTemplateType.HIGHWAY_EXIT_3D ||
+            state.templateType == JunctionTemplateType.TW_BRIDGE_SIGNBOARD_3D ||
+            state.templateType == JunctionTemplateType.INNER_OUTER_ELEVATED_SPLIT_3D ||
+            state.primaryDirection == ManeuverDirection.EXIT_RIGHT ||
+            state.primaryDirection == ManeuverDirection.EXIT_LEFT ||
+            state.primaryDirection == ManeuverDirection.MERGE_RIGHT ||
+            state.primaryDirection == ManeuverDirection.MERGE_LEFT ||
+            state.primaryDirection == ManeuverDirection.SLIGHT_RIGHT ||
+            state.primaryDirection == ManeuverDirection.SLIGHT_LEFT ||
+            state.junctionName.contains("出口") ||
+            state.junctionName.contains("匝道") ||
+            state.junctionName.contains("交流道") ||
+            state.junctionName.contains("高架") ||
+            state.junctionName.contains("國道")
+    }
+
+    /**
+     * 單一主車速圓環（對齊 navihud_fixed_mockup 左上角乾淨圓環，絕不重複顯示 km/h）
+     */
+    private fun drawTopLeftSpeedCircle(canvas: Canvas) {
+        val radius = dp(26f)
+        val cx = dp(12f) + radius
+        val cy = dp(12f) + radius
+        val isOverspeed = state.speedLimitKmh > 0 && state.currentSpeedKmh > state.speedLimitKmh
+
+        fillPaint.shader = null
+        fillPaint.color = Color.parseColor("#E60F172A")
+        canvas.drawCircle(cx, cy, radius, fillPaint)
+
+        strokePaint.shader = null
+        strokePaint.pathEffect = null
+        strokePaint.color = if (isOverspeed) Color.parseColor("#FFEF4444") else Color.parseColor("#FF475569")
+        strokePaint.strokeWidth = dp(2.8f)
+        canvas.drawCircle(cx, cy, radius, strokePaint)
+
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.color = if (isOverspeed) Color.parseColor("#FFF87171") else Color.WHITE
+        textPaint.textSize = dp(19f)
+        canvas.drawText(state.currentSpeedKmh.coerceAtLeast(0).toString(), cx, cy + dp(3f), textPaint)
+
+        textPaint.color = Color.parseColor("#FF94A3B8")
+        textPaint.textSize = dp(8.5f)
+        canvas.drawText("km/h", cx, cy + dp(14.5f), textPaint)
+    }
+
+    private fun drawDataSourceBadge(canvas: Canvas, w: Float, isStreetView: Boolean) {
+        val label = if (isStreetView) "實景街景" else "3D 匝道指引"
+        textPaint.textSize = dp(10.5f)
         val textW = textPaint.measureText(label)
-        val badgeW = textW + dp(14f)
-        val badgeH = dp(18f)
-        val left = w - badgeW - dp(8f)
-        val top = dp(8f)
+        val badgeW = textW + dp(18f)
+        val badgeH = dp(22f)
+        val left = w - badgeW - dp(10f)
+        val top = dp(10f)
 
         rectF.set(left, top, left + badgeW, top + badgeH)
-        fillPaint.color = Color.parseColor("#BB0D1526")
-        canvas.drawRoundRect(rectF, dp(9f), dp(9f), fillPaint)
+        fillPaint.shader = null
+        fillPaint.color = Color.parseColor("#FF38BDF8")
+        canvas.drawRoundRect(rectF, dp(11f), dp(11f), fillPaint)
 
-        textPaint.color = Color.parseColor("#FF38BDF8")
+        textPaint.color = Color.parseColor("#FF0D1526")
         textPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText(label, rectF.centerX(), rectF.centerY() + dp(3.5f), textPaint)
+        canvas.drawText(label, rectF.centerX(), rectF.centerY() + dp(3.8f), textPaint)
     }
 
     private fun dp(value: Float): Float = value * resources.displayMetrics.density

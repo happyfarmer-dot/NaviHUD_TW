@@ -247,6 +247,11 @@ class HudOverlayService : Service(), SensorEventListener {
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         }
 
+        // 系統狀態列安全邊距 (Safe Area)，避免頂部卡片遮擋或緊貼系統時間／訊號列
+        val statusBarResId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val statusBarHeight = if (statusBarResId > 0) resources.getDimensionPixelSize(statusBarResId) else dpToPx(28)
+        val safeTopY = statusBarHeight + dpToPx(8)
+
         // 1. 頂部主導航卡片 (Main Turn Card)
         val mainBinding = OverlayHudBinding.inflate(inflater)
         val mainParams = WindowManager.LayoutParams(
@@ -258,7 +263,7 @@ class HudOverlayService : Service(), SensorEventListener {
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             x = 0
-            y = dpToPx(28)
+            y = safeTopY
             alpha = initialAlpha
         }
 
@@ -279,10 +284,10 @@ class HudOverlayService : Service(), SensorEventListener {
         }
         jvBinding.root.visibility = View.GONE
 
-        // 3. 左上角圓形時速＋動態測速預警膠囊 (Speed & Camera Pod, 位於放大視窗左上角或主卡片下方)
+        // 3. 路口放大圖正下方的獨立深紅科技執法橫幅 ＋ 無放大圖時的單一主車速圓環
         val podBinding = OverlaySpeedPodBinding.inflate(inflater)
         val podParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            panelWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -290,13 +295,13 @@ class HudOverlayService : Service(), SensorEventListener {
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = dpToPx(16)
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = 0
             y = mainParams.y + dpToPx(124)
             alpha = initialSafeAlpha
         }
 
-        // 動態追蹤主卡片高度，即時對齊 JunctionView 與 SpeedPod 垂直位置
+        // 動態追蹤主卡片高度，即時對齊 JunctionView 與獨立警示橫幅垂直位置
         mainBinding.root.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             val cardHeight = v.height
             if (cardHeight > 0) {
@@ -306,10 +311,11 @@ class HudOverlayService : Service(), SensorEventListener {
                     runCatching { windowManager.updateViewLayout(jvBinding.root, jvParams) }
                 }
 
-                val targetPodY = if (mainBinding.root.visibility == View.VISIBLE) {
-                    mainParams.y + cardHeight + dpToPx(12)
-                } else {
-                    mainParams.y + dpToPx(44)
+                val isJvVisibleNow = jvBinding.root.visibility == View.VISIBLE
+                val targetPodY = when {
+                    isJvVisibleNow -> targetJvY + jvParams.height + dpToPx(8)
+                    mainBinding.root.visibility == View.VISIBLE -> mainParams.y + cardHeight + dpToPx(8)
+                    else -> mainParams.y + dpToPx(44)
                 }
                 if (podBinding.root.isAttachedToWindow && abs(podParams.y - targetPodY) > 2) {
                     podParams.y = targetPodY
@@ -621,7 +627,12 @@ class HudOverlayService : Service(), SensorEventListener {
         val isJvShowing = jv.isVisible && state.isJunctionViewEnabled && state.crossViewMode != tw.navihud.data.model.CrossViewMode.NONE
         if (isJvShowing) {
             jvBinding.root.visibility = View.VISIBLE
-            jvBinding.junctionViewCanvas.updateState(jv)
+            jvBinding.junctionViewCanvas.updateState(
+                jv.copy(
+                    currentSpeedKmh = state.gpsSpeedKmh,
+                    speedLimitKmh = state.effectiveSpeedLimitKmh
+                )
+            )
         } else {
             jvBinding.root.visibility = View.GONE
         }
@@ -640,8 +651,8 @@ class HudOverlayService : Service(), SensorEventListener {
             }
         }
 
-        // 6. 渲染左上角圓形時速＋動態測速預警膠囊＋推算參考號誌倒數
-        renderSpeedAndCameraPod(podBinding, state)
+        // 6. 渲染路口放大圖正下方的獨立深紅科技執法橫幅（無放大圖時才顯示單一主車速圓環）
+        renderSpeedAndCameraPod(podBinding, state, isJvShowing)
 
         // 7. 渲染道路導航線前方半透明懸浮紅綠燈定位標記 (若路口放大圖已展開則隱藏此標記避免重複)
         renderRoadHorizonTrafficLightPin(state)
@@ -775,10 +786,9 @@ class HudOverlayService : Service(), SensorEventListener {
             destination = nav.roadDestination
         )
 
-        // 僅當「路口放大視窗」展開且內含車道藍牌時才隱藏主卡片車道條；若放大視窗無車道資料則保留顯示！
+        // 將車道引導列統一整合至頂部深色導航卡片下半層（對齊模擬圖，下方 3D 匝道視窗保持乾淨純粹）
         val laneGuidance = state.laneAndJunctionGuidance
-        val junctionHasLaneStrip = state.junctionViewState.isVisible && state.junctionViewState.laneDirections.isNotEmpty()
-        if (!junctionHasLaneStrip && laneGuidance.isActive && laneGuidance.lanes.isNotEmpty()) {
+        if (laneGuidance.isActive && laneGuidance.lanes.isNotEmpty()) {
             binding.containerZeroTextLaneStrip.visibility = View.VISIBLE
             populateZeroTextLaneStrip(binding.containerZeroTextLaneStrip, laneGuidance.lanes)
         } else {
@@ -824,56 +834,74 @@ class HudOverlayService : Service(), SensorEventListener {
         }
     }
 
-    private fun renderSpeedAndCameraPod(pod: OverlaySpeedPodBinding, state: HudUiState) {
-        if (state.isOverspeed) {
-            pod.layoutSpeedCameraPill.setBackgroundResource(R.drawable.bg_amap_speed_pod_overspeed)
-            pod.tvPodGpsSpeed.setTextColor(Color.parseColor("#FFFF1744"))
+    private fun renderSpeedAndCameraPod(pod: OverlaySpeedPodBinding, state: HudUiState, isJvShowing: Boolean) {
+        // 單一主車速原則：放大圖展開時由放大圖左上角圓環顯示，此處自動隱藏，絕不出現重複車速
+        if (isJvShowing) {
+            pod.layoutCompactSpeedCircle.visibility = View.GONE
         } else {
-            pod.layoutSpeedCameraPill.setBackgroundResource(R.drawable.bg_amap_speed_pod_normal)
-            pod.tvPodGpsSpeed.setTextColor(Color.WHITE)
+            pod.layoutCompactSpeedCircle.visibility = View.VISIBLE
+            if (state.isOverspeed) {
+                pod.layoutCompactSpeedCircle.setBackgroundResource(R.drawable.bg_amap_speed_pod_overspeed)
+                pod.tvPodGpsSpeed.setTextColor(Color.parseColor("#FFFF1744"))
+            } else {
+                pod.layoutCompactSpeedCircle.setBackgroundResource(R.drawable.bg_amap_speed_pod_normal)
+                pod.tvPodGpsSpeed.setTextColor(Color.WHITE)
+            }
+            pod.tvPodGpsSpeed.text = state.gpsSpeedKmh.toString()
+            pod.tvPodSpeedSub.text = "km/h"
         }
 
-        pod.tvPodGpsSpeed.text = state.gpsSpeedKmh.toString()
-        val levelTag = if (state.inferredRoadLevel == tw.navihud.data.model.RoadLevel.ELEVATED) "橋上" else "平面"
-        pod.tvPodSpeedSub.text = String.format(Locale.TAIWAN, "錶%d・%s", state.dashboardSpeedKmh, levelTag)
         pod.tvPodNoGpsDrBadge.visibility = if (state.deadReckoningStatus.showNoGpsBadge) View.VISIBLE else View.GONE
 
         val interval = state.intervalZoneStatus
         val alert = state.activeAlert
+        val isRampContext = state.navigationGuidance.isExitOrRamp || state.junctionViewState.junctionName.contains("匝道")
 
         when {
             interval.state == IntervalZoneState.IN_ZONE -> {
-                pod.layoutPodCameraAlertExpand.visibility = View.VISIBLE
-                pod.tvPodLimitSign.text = state.effectiveSpeedLimitKmh.toString()
-                pod.tvPodCameraDistance.text = String.format(Locale.TAIWAN, "%.1fkm", interval.remainingDistanceMeters / 1000.0)
-                pod.tvPodCameraTypeTag.text = String.format(
+                pod.layoutCameraAlertBanner.visibility = View.VISIBLE
+                val distText = String.format(Locale.TAIWAN, "%.1fkm", interval.remainingDistanceMeters / 1000.0)
+                pod.tvBannerAlertPrimary.text = "區間測速 $distText"
+                pod.tvBannerAlertDetail.text = String.format(
                     Locale.TAIWAN,
-                    "區間測速｜均%d 建議≤%d",
+                    "均速 %d 建議≤%d / 區間限速 %d",
                     interval.currentAverageSpeedKmh.roundToInt(),
-                    interval.recommendedSafeSpeedKmh.roundToInt()
+                    interval.recommendedSafeSpeedKmh.roundToInt(),
+                    state.effectiveSpeedLimitKmh
                 )
             }
             alert != null -> {
-                pod.layoutPodCameraAlertExpand.visibility = View.VISIBLE
-                pod.tvPodLimitSign.text = state.effectiveSpeedLimitKmh.toString()
-                pod.tvPodCameraDistance.text = "${alert.distanceMeters.roundToInt()}m"
-                pod.tvPodCameraTypeTag.text = when (alert.cameraType) {
+                pod.layoutCameraAlertBanner.visibility = View.VISIBLE
+                val distText = "${alert.distanceMeters.roundToInt()}m"
+                val limitPrefix = when {
+                    alert.cameraType == CameraType.TUNNEL -> "隧道限速"
+                    isRampContext -> "匝道限速"
+                    else -> "限速"
+                }
+                when (alert.cameraType) {
                     CameraType.TECH_ENFORCEMENT -> {
                         val firstTag = alert.violationTags.firstOrNull { it != "超速取締" } ?: "違規取締"
-                        "科技執法：$firstTag"
+                        pod.tvBannerAlertPrimary.text = "科技執法 $distText"
+                        pod.tvBannerAlertDetail.text = "$firstTag / $limitPrefix ${state.effectiveSpeedLimitKmh}"
                     }
-                    CameraType.INTERVAL -> "區間測速"
-                    CameraType.TUNNEL -> "隧道測速"
-                    CameraType.FIXED -> "固定測速"
+                    CameraType.INTERVAL -> {
+                        pod.tvBannerAlertPrimary.text = "區間測速 $distText"
+                        pod.tvBannerAlertDetail.text = "進入區間測速 / 區間限速 ${state.effectiveSpeedLimitKmh}"
+                    }
+                    CameraType.TUNNEL -> {
+                        pod.tvBannerAlertPrimary.text = "隧道測速 $distText"
+                        pod.tvBannerAlertDetail.text = "隧道內測速 / $limitPrefix ${state.effectiveSpeedLimitKmh}"
+                    }
+                    CameraType.FIXED -> {
+                        pod.tvBannerAlertPrimary.text = "固定測速 $distText"
+                        pod.tvBannerAlertDetail.text = "前方測速照相 / $limitPrefix ${state.effectiveSpeedLimitKmh}"
+                    }
                 }
             }
             else -> {
-                pod.layoutPodCameraAlertExpand.visibility = View.GONE
+                pod.layoutCameraAlertBanner.visibility = View.GONE
             }
         }
-
-        // 合併重複紅綠燈顯示：由路口放大視窗停止線或道路前方懸浮標記單一呈現，左側時速膠囊不再重複顯示
-        pod.layoutPodTrafficLight.visibility = View.GONE
     }
 
     private fun buildPrefixDimmedRoadName(prefix: String, destination: String): CharSequence {
@@ -988,6 +1016,12 @@ class HudOverlayService : Service(), SensorEventListener {
             jp.height = newJvHeight
             junctionViewBinding?.root?.takeIf { it.isAttachedToWindow }?.let {
                 runCatching { windowManager.updateViewLayout(it, jp) }
+            }
+        }
+        speedPodLayoutParams?.let { pp ->
+            pp.width = newPanelWidth
+            speedPodBinding?.root?.takeIf { it.isAttachedToWindow }?.let {
+                runCatching { windowManager.updateViewLayout(it, pp) }
             }
         }
     }

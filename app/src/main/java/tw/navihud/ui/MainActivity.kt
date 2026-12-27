@@ -194,22 +194,18 @@ class MainActivity : AppCompatActivity() {
     private fun setupDebugSimulatorButtons() {
         binding.btnSimScenarioA.setOnClickListener {
             HudStateRepository.simulateScenarioA_ComplexHighwayNotification()
-            Toast.makeText(this, "已啟動模擬 (a)：高架出口匝道 3D 放大視窗 + 翡翠綠出口方塊", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnSimScenarioB.setOnClickListener {
             HudStateRepository.simulateScenarioB_IntervalSpeedZone75In60()
-            Toast.makeText(this, "已啟動模擬 (b)：75 km/h 區間測速動態展開膠囊", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnSimScenarioC.setOnClickListener {
             HudStateRepository.simulateScenarioC_TunnelDeadReckoning()
-            Toast.makeText(this, "已啟動模擬 (c)：雪山隧道斷訊 >5s「無 GPS・推算中」", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnSimScenarioD.setOnClickListener {
             HudStateRepository.simulateScenarioD_LaneBridgeJunctionAndTrafficLight()
-            Toast.makeText(this, "已啟動模擬 (d)：台灣新生高架綠底看板 + 平面十字路口大彎箭頭放大圖", Toast.LENGTH_SHORT).show()
         }
 
         val selectMainMode: (tw.navihud.data.model.CrossViewMode) -> Unit = { mode ->
@@ -750,67 +746,84 @@ class MainActivity : AppCompatActivity() {
             "剩餘 -- 分鐘 • -- 公里 • --:-- 抵達"
         }
 
-        // 左上角圓形時速＋測速預警膠囊預覽
-        if (state.isOverspeed) {
-            pod.layoutSpeedCameraPill.setBackgroundResource(R.drawable.bg_amap_speed_pod_overspeed)
-            pod.tvPodGpsSpeed.setTextColor(Color.parseColor("#FFFF1744"))
+        val jv = state.junctionViewState
+        val isJvVisible = jv.isVisible && state.isJunctionViewEnabled
+        if (isJvVisible) {
+            binding.previewJunctionView.visibility = View.VISIBLE
+            binding.previewJunctionView.updateState(
+                jv.copy(
+                    currentSpeedKmh = state.gpsSpeedKmh,
+                    speedLimitKmh = state.effectiveSpeedLimitKmh
+                )
+            )
         } else {
-            pod.layoutSpeedCameraPill.setBackgroundResource(R.drawable.bg_amap_speed_pod_normal)
-            pod.tvPodGpsSpeed.setTextColor(Color.WHITE)
+            binding.previewJunctionView.visibility = View.GONE
         }
-        pod.tvPodGpsSpeed.text = state.gpsSpeedKmh.toString()
-        pod.tvPodSpeedSub.text = String.format(Locale.TAIWAN, "km/h 錶%d", state.dashboardSpeedKmh)
+
+        // 單一主車速原則：放大圖展開時由放大圖左上角單一呈現，下方僅顯示獨立深紅警示橫幅
+        if (isJvVisible) {
+            pod.layoutCompactSpeedCircle.visibility = View.GONE
+        } else {
+            pod.layoutCompactSpeedCircle.visibility = View.VISIBLE
+            if (state.isOverspeed) {
+                pod.layoutCompactSpeedCircle.setBackgroundResource(R.drawable.bg_amap_speed_pod_overspeed)
+                pod.tvPodGpsSpeed.setTextColor(Color.parseColor("#FFFF1744"))
+            } else {
+                pod.layoutCompactSpeedCircle.setBackgroundResource(R.drawable.bg_amap_speed_pod_normal)
+                pod.tvPodGpsSpeed.setTextColor(Color.WHITE)
+            }
+            pod.tvPodGpsSpeed.text = state.gpsSpeedKmh.toString()
+            pod.tvPodSpeedSub.text = "km/h"
+        }
         pod.tvPodNoGpsDrBadge.visibility = if (state.deadReckoningStatus.showNoGpsBadge) View.VISIBLE else View.GONE
 
         val interval = state.intervalZoneStatus
         val alert = state.activeAlert
+        val isRampContext = state.navigationGuidance.isExitOrRamp || jv.junctionName.contains("匝道")
         when {
             interval.state == IntervalZoneState.IN_ZONE -> {
-                pod.layoutPodCameraAlertExpand.visibility = View.VISIBLE
-                pod.tvPodLimitSign.text = interval.speedLimitKmh.toString()
-                pod.tvPodCameraDistance.text = String.format(Locale.TAIWAN, "%.1fkm", interval.remainingDistanceMeters / 1000.0)
-                pod.tvPodCameraTypeTag.text = String.format(
+                pod.layoutCameraAlertBanner.visibility = View.VISIBLE
+                val distText = String.format(Locale.TAIWAN, "%.1fkm", interval.remainingDistanceMeters / 1000.0)
+                pod.tvBannerAlertPrimary.text = "區間測速 $distText"
+                pod.tvBannerAlertDetail.text = String.format(
                     Locale.TAIWAN,
-                    "區間測速｜均%d 建議≤%d",
+                    "均速 %d 建議≤%d / 區間限速 %d",
                     interval.currentAverageSpeedKmh.roundToInt(),
-                    interval.recommendedSafeSpeedKmh.roundToInt()
+                    interval.recommendedSafeSpeedKmh.roundToInt(),
+                    state.effectiveSpeedLimitKmh
                 )
             }
             alert != null -> {
-                pod.layoutPodCameraAlertExpand.visibility = View.VISIBLE
-                pod.tvPodLimitSign.text = alert.speedLimitKmh.toString()
-                pod.tvPodCameraDistance.text = "${alert.distanceMeters.roundToInt()}m"
-                pod.tvPodCameraTypeTag.text = when (alert.cameraType) {
+                pod.layoutCameraAlertBanner.visibility = View.VISIBLE
+                val distText = "${alert.distanceMeters.roundToInt()}m"
+                val limitPrefix = when {
+                    alert.cameraType == CameraType.TUNNEL -> "隧道限速"
+                    isRampContext -> "匝道限速"
+                    else -> "限速"
+                }
+                when (alert.cameraType) {
                     CameraType.TECH_ENFORCEMENT -> {
                         val firstTag = alert.violationTags.firstOrNull { it != "超速取締" } ?: "違規取締"
-                        "科技執法：$firstTag"
+                        pod.tvBannerAlertPrimary.text = "科技執法 $distText"
+                        pod.tvBannerAlertDetail.text = "$firstTag / $limitPrefix ${state.effectiveSpeedLimitKmh}"
                     }
-                    CameraType.INTERVAL -> "區間測速"
-                    CameraType.TUNNEL -> "隧道測速"
-                    CameraType.FIXED -> "固定測速"
+                    CameraType.INTERVAL -> {
+                        pod.tvBannerAlertPrimary.text = "區間測速 $distText"
+                        pod.tvBannerAlertDetail.text = "進入區間測速 / 區間限速 ${state.effectiveSpeedLimitKmh}"
+                    }
+                    CameraType.TUNNEL -> {
+                        pod.tvBannerAlertPrimary.text = "隧道測速 $distText"
+                        pod.tvBannerAlertDetail.text = "隧道內測速 / $limitPrefix ${state.effectiveSpeedLimitKmh}"
+                    }
+                    CameraType.FIXED -> {
+                        pod.tvBannerAlertPrimary.text = "固定測速 $distText"
+                        pod.tvBannerAlertDetail.text = "前方測速照相 / $limitPrefix ${state.effectiveSpeedLimitKmh}"
+                    }
                 }
             }
             else -> {
-                pod.layoutPodCameraAlertExpand.visibility = View.GONE
+                pod.layoutCameraAlertBanner.visibility = View.GONE
             }
-        }
-
-        val tl = state.trafficLightCountdown
-        if (state.isHeavyAmapMode && tl.isActive && tl.remainingSeconds > 0) {
-            pod.layoutPodTrafficLight.visibility = View.VISIBLE
-            val (emoji, colorHex) = when (tl.currentPhase) {
-                tw.navihud.data.model.TrafficLightPhase.RED -> "🔴" to "#FFFF5252"
-                tw.navihud.data.model.TrafficLightPhase.GREEN -> "🟢" to "#FF4ADE80"
-                tw.navihud.data.model.TrafficLightPhase.YELLOW -> "🟡" to "#FFFFCA28"
-                tw.navihud.data.model.TrafficLightPhase.NONE -> "⚪" to "#FFCBD5E1"
-            }
-            pod.tvPodTrafficLightTimer.text = "$emoji ${tl.remainingSeconds}s"
-            pod.tvPodTrafficLightTimer.setTextColor(Color.parseColor(colorHex))
-            pod.tvPodTrafficLightRefBadge.text = tl.sourceLabel.ifBlank { "推算參考" }
-            val shortAdvice = tl.speedAdviceText.substringAfter("｜", tl.speedAdviceText).ifBlank { "配速建議" }
-            pod.tvPodTrafficLightAdvice.text = shortAdvice
-        } else {
-            pod.layoutPodTrafficLight.visibility = View.GONE
         }
 
         val geoLabel = state.currentGeohash.ifBlank { "---" }
@@ -821,14 +834,6 @@ class MainActivity : AppCompatActivity() {
             state.overlayAlpha,
             geoLabel
         )
-
-        val jv = state.junctionViewState
-        if (jv.isVisible && state.isJunctionViewEnabled) {
-            binding.previewJunctionView.visibility = View.VISIBLE
-            binding.previewJunctionView.updateState(jv)
-        } else {
-            binding.previewJunctionView.visibility = View.GONE
-        }
     }
 
     private fun getSmallArrow(direction: ManeuverDirection): String {
